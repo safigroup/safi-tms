@@ -1,6 +1,6 @@
-import { dayIn, m2, today } from "@/lib/format";
-import { Letterhead } from "@/lib/components/Company";
-import { t, catLabel, statusLabel, type PrintLang } from "@/lib/print/translations";
+import { dayIn, m2, n2, today } from "@/lib/format";
+import { Letterhead, useCompany } from "@/lib/components/Company";
+import { t, catLabel, printDate, statusLabel, type PrintLang } from "@/lib/print/translations";
 import type { BoardTrip, TripAllocation, TripCost } from "@/lib/types";
 import { buildTripStatement } from "@/lib/tripStatement";
 import { useCompanyTimeZone } from "@/lib/components/CompanyTimeZone";
@@ -13,36 +13,51 @@ import { useCompanyTimeZone } from "@/lib/components/CompanyTimeZone";
 // translates the fixed labels below -- trip.customer, trip.commodity,
 // a cost's description, and every other piece of free text stay exactly
 // as entered, in whatever language they were written.
+// `slim` swaps the full letterhead for one line: inside a truck report the
+// letterhead is already on its first page.
 export function TripLedgerBody({
   trip,
   costs,
   allocations = [],
   lang,
+  slim = false,
 }: {
   trip: BoardTrip;
   costs: TripCost[];
   allocations?: TripAllocation[];
   lang: PrintLang;
+  slim?: boolean;
 }) {
   const timeZone = useCompanyTimeZone();
+  const company = useCompany();
   const total = costs.reduce((s, c) => s + Number(c.amount_usd), 0);
   const statement = buildTripStatement(allocations, costs);
+  const where = trip.origin && trip.destination ? `${trip.origin} → ${trip.destination}` : trip.route;
+  const borders = (trip.borders ?? []).filter(Boolean);
 
   return (
     <>
-      <div className="ih">
-        <Letterhead />
-        <div className="im">
-          <div className="big">{t(lang, "trip_ledger")}</div>
-          {trip.trip_no}<br />{t(lang, "printed")} {today(timeZone)}
+      {slim ? (
+        <div className="ih slim">
+          <div className="co"><b>{company.name}</b></div>
+          <div className="im"><b>{t(lang, "trip_ledger")}</b> · {trip.trip_no}</div>
         </div>
-      </div>
+      ) : (
+        <div className="ih">
+          <Letterhead />
+          <div className="im">
+            <div className="big">{t(lang, "trip_ledger")}</div>
+            {trip.trip_no}<br />{t(lang, "printed")} {printDate(lang, today(timeZone))}
+          </div>
+        </div>
+      )}
       <div className="parties">
         <div>
           <h4>{t(lang, "trip")}</h4>
           <div style={{ fontSize: 14, fontWeight: 600 }}>{trip.customer}</div>
           <div style={{ fontSize: 12, color: "#333" }}>
-            {trip.route}<br />
+            {where}<br />
+            {borders.length ? <>{t(lang, "via")} {borders.join(", ")}<br /></> : null}
             {trip.fleet_no ? <>{t(lang, "truck")} {trip.fleet_no}{trip.horse_reg ? " · " + trip.horse_reg : ""}<br /></> : null}
             {trip.trailer_reg ? <>{t(lang, "trailer")} {trip.trailer_reg}<br /></> : null}
             {trip.driver ? <>{t(lang, "driver")} {trip.driver}<br /></> : null}
@@ -55,12 +70,12 @@ export function TripLedgerBody({
           <h4>{t(lang, "status")}</h4>
           <div style={{ fontSize: 13 }}>{statusLabel(lang, trip.status)}</div>
           <div style={{ fontSize: 12, color: "#333", marginTop: 8 }}>
-            {trip.actual_load_date ? <>{t(lang, "loaded")} {trip.actual_load_date}<br /></> : null}
-            {trip.actual_delivery_at ? <>{t(lang, "delivered")} {dayIn(timeZone)(trip.actual_delivery_at)}</> : null}
+            {trip.actual_load_date ? <>{t(lang, "loaded")} {printDate(lang, trip.actual_load_date)}<br /></> : null}
+            {trip.actual_delivery_at ? <>{t(lang, "delivered")} {printDate(lang, dayIn(timeZone)(trip.actual_delivery_at))}</> : null}
           </div>
         </div>
       </div>
-      <table>
+      <table className="lt">
         <thead>
           <tr>
             <th>{t(lang, "date")}</th>
@@ -74,12 +89,12 @@ export function TripLedgerBody({
         <tbody>
           {costs.length ? costs.map((c) => (
             <tr key={c.id}>
-              <td>{c.incurred_on}</td>
+              <td className="nowrap">{printDate(lang, c.incurred_on)}</td>
               <td>{catLabel(lang, c.category)}{c.is_empty_return ? ` (${t(lang, "empty_return_tag")})` : ""}</td>
               <td>{c.description || "—"}{c.location ? " · " + c.location : ""}</td>
               <td>{c.currency}</td>
-              <td className="num">{c.currency !== "USD" ? m2(c.amount, c.currency) : "—"}</td>
-              <td className="num">{m2(c.amount_usd)}</td>
+              <td className="num">{c.currency !== "USD" ? n2(c.amount) : "—"}</td>
+              <td className="num">{n2(c.amount_usd)}</td>
             </tr>
           )) : (
             <tr><td colSpan={6} style={{ textAlign: "center", color: "#555" }}>{t(lang, "no_costs")}</td></tr>
@@ -96,28 +111,28 @@ export function TripLedgerBody({
       {allocations.length ? (
         <>
           <div className="sec-title">{t(lang, "balance_statement")}</div>
-          <table>
+          <table className="lt">
             <thead>
               <tr>
                 <th>{t(lang, "date")}</th>
                 <th>{t(lang, "entry")}</th>
-                <th className="num">{t(lang, "debit")}</th>
-                <th className="num">{t(lang, "credit")}</th>
-                <th className="num">{t(lang, "balance")}</th>
+                <th className="num">{t(lang, "debit")} USD</th>
+                <th className="num">{t(lang, "credit")} USD</th>
+                <th className="num">{t(lang, "balance")} USD</th>
               </tr>
             </thead>
             <tbody>
               {statement.rows.map((r) => (
                 <tr key={r.kind + (r.kind === "allocation" ? r.allocation.id : r.cost.id)}>
-                  <td>{r.date}</td>
+                  <td className="nowrap">{printDate(lang, r.date)}</td>
                   <td>
                     {r.kind === "allocation"
                       ? <>{t(lang, "funds_allocated")}{r.allocation.description ? " — " + r.allocation.description : ""}{r.allocation.reference ? " · " + r.allocation.reference : ""}</>
                       : <>{catLabel(lang, r.cost.category)}{r.cost.description ? " — " + r.cost.description : ""}</>}
                   </td>
-                  <td className="num">{r.debit ? m2(r.debit) : ""}</td>
-                  <td className="num">{r.credit ? m2(r.credit) : ""}</td>
-                  <td className="num" style={r.balance < 0 ? { color: "#B23A26" } : undefined}>{m2(r.balance)}</td>
+                  <td className="num">{r.debit ? n2(r.debit) : ""}</td>
+                  <td className="num">{r.credit ? n2(r.credit) : ""}</td>
+                  <td className="num" style={r.balance < 0 ? { color: "#B23A26" } : undefined}>{n2(r.balance)}</td>
                 </tr>
               ))}
             </tbody>

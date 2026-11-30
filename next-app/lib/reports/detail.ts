@@ -1,3 +1,4 @@
+import type { PrintLang } from "@/lib/print/translations";
 import type { TruckReport, TruckReportTrip } from "@/lib/types";
 
 // The truck report's detail: each trip as a row with what to look at,
@@ -228,53 +229,70 @@ export type Check = { key: string; tone: "warn" | "info"; text: string; trips: T
 
 const count = (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : `${n} ${many}`);
 
-// What to put right before relying on the report, worst first.
-export function dataChecks(r: TruckReport): Check[] {
+// What to put right before relying on the report, worst first. In English
+// on screen; the printed report also says them in French.
+export function dataChecks(r: TruckReport, lang: PrintLang = "en"): Check[] {
   const rows = tripRows(r);
   const having = (flag: Flag) => rows.filter((x) => x.flags.includes(flag)).map((x) => x.trip);
   const noDistance = rows.filter((x) => x.km === null).map((x) => x.trip);
+  const fr = lang === "fr";
   const checks: Check[] = [];
   const noCosts = having("no_costs");
   if (noCosts.length) {
+    const one = noCosts.length === 1;
     checks.push({
       key: "no_costs",
       tone: "warn",
-      text: `${count(noCosts.length, "trip has", "trips have")} no costs logged, so ${noCosts.length === 1 ? "its" : "their"} profit looks higher than it is.`,
+      text: fr
+        ? `${one ? "1 voyage n'a" : `${noCosts.length} voyages n'ont`} aucun coût saisi : ${one ? "son" : "leur"} bénéfice paraît plus élevé qu'il ne l'est.`
+        : `${count(noCosts.length, "trip has", "trips have")} no costs logged, so ${one ? "its" : "their"} profit looks higher than it is.`,
       trips: noCosts,
     });
   }
   const noRevenue = having("no_revenue");
   if (noRevenue.length) {
+    const one = noRevenue.length === 1;
     checks.push({
       key: "no_revenue",
       tone: "warn",
-      text: `${count(noRevenue.length, "trip has", "trips have")} no revenue entered, so ${noRevenue.length === 1 ? "it shows" : "they show"} as a loss.`,
+      text: fr
+        ? `${one ? "1 voyage n'a" : `${noRevenue.length} voyages n'ont`} aucune recette saisie : ${one ? "il apparaît" : "ils apparaissent"} en perte.`
+        : `${count(noRevenue.length, "trip has", "trips have")} no revenue entered, so ${one ? "it shows" : "they show"} as a loss.`,
       trips: noRevenue,
     });
   }
   const noLitres = having("no_litres");
   if (noLitres.length) {
+    const one = noLitres.length === 1;
     checks.push({
       key: "no_litres",
       tone: "info",
-      text: `Fuel on ${count(noLitres.length, "trip", "trips")} was logged without litres, so km per litre leaves ${noLitres.length === 1 ? "it" : "them"} out.`,
+      text: fr
+        ? `Le carburant de ${one ? "1 voyage a" : `${noLitres.length} voyages a`} été saisi sans litres : les km par litre ${one ? "l'excluent" : "les excluent"}.`
+        : `Fuel on ${count(noLitres.length, "trip", "trips")} was logged without litres, so km per litre leaves ${one ? "it" : "them"} out.`,
       trips: noLitres,
     });
   }
   if (noDistance.length) {
+    const one = noDistance.length === 1;
     checks.push({
       key: "no_distance",
       tone: "info",
-      text: `${count(noDistance.length, "trip runs", "trips run")} on a route with no distance set, so the per-km figures leave ${noDistance.length === 1 ? "it" : "them"} out. Set it under Admin → Routes.`,
+      text: fr
+        ? `${one ? "1 voyage emprunte" : `${noDistance.length} voyages empruntent`} un itinéraire sans distance : les chiffres par km ${one ? "l'excluent" : "les excluent"}. À renseigner dans Admin → Routes.`
+        : `${count(noDistance.length, "trip runs", "trips run")} on a route with no distance set, so the per-km figures leave ${one ? "it" : "them"} out. Set it under Admin → Routes.`,
       trips: noDistance,
     });
   }
   const running = having("running");
   if (running.length) {
+    const one = running.length === 1;
     checks.push({
       key: "running",
       tone: "info",
-      text: `${count(running.length, "trip is", "trips are")} still on the road, so more costs may come in.`,
+      text: fr
+        ? `${one ? "1 voyage est" : `${running.length} voyages sont`} encore en route : d'autres coûts peuvent s'ajouter.`
+        : `${count(running.length, "trip is", "trips are")} still on the road, so more costs may come in.`,
       trips: running,
     });
   }

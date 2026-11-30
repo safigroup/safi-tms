@@ -150,6 +150,8 @@ export type Truck = {
   horse_reg: string;
   // The trailer the truck has now; each trip records its own (BoardTrip.trailer_reg).
   trailer_reg: string | null;
+  // Only on the truck report (GET /api/reports/trucks/[id]), for its printout.
+  make_model?: string | null;
   is_active: boolean;
   purchase_date: string | null;
   truck_type: string;

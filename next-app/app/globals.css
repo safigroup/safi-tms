@@ -3540,6 +3540,451 @@ table.sum-table tr.sum-total td {
   color: #141E19
 }
 
+/* The printed truck report (app/(app)/reports/print-sheet.tsx): a first
+   page that always fits on one sheet, then the detail and the trip ledgers
+   each starting a page of their own. Rows and blocks don't split across
+   pages; colours are kept for the few marks that carry meaning (a loss,
+   the payback bar), and everything else reads in black and grey. */
+#sheet .nowrap {
+  white-space: nowrap
+}
+
+#sheet .neg {
+  color: #B23A26
+}
+
+/* totals stay together, and a heading stays with its table */
+#sheet .totals {
+  break-inside: avoid
+}
+
+#sheet .sec-title {
+  break-after: avoid
+}
+
+/* the trip ledger's tables: many short rows, amounts on one line */
+#sheet table.lt th {
+  padding: 6px 5px
+}
+
+#sheet table.lt td {
+  padding: 5px;
+  font-size: 11.5px
+}
+
+#sheet table.lt td.num,
+#sheet table.lt th.num {
+  white-space: nowrap
+}
+
+#sheet table.lt tr {
+  break-inside: avoid
+}
+
+#sheet .ih.slim {
+  align-items: baseline;
+  border-bottom-width: 1px;
+  padding-bottom: 6px;
+  margin-bottom: 4px
+}
+
+#sheet .ih.slim b {
+  font-family: var(--cond);
+  font-size: 12px;
+  letter-spacing: .08em;
+  text-transform: uppercase
+}
+
+#sheet .ih.slim .im {
+  font-size: 11px
+}
+
+#sheet .rp-detail,
+#sheet .rp-ledger {
+  break-before: page
+}
+
+#sheet .rp-truck {
+  display: grid;
+  grid-template-columns: repeat(6, auto);
+  justify-content: space-between;
+  gap: 4px 14px;
+  padding: 9px 0;
+  border-bottom: 1px solid #bbb
+}
+
+#sheet .rp-truck div,
+#sheet .rp-figs div,
+#sheet .rp-unit-figs div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0
+}
+
+#sheet .rp-truck .k,
+#sheet .rp-figs .k,
+#sheet .rp-unit-figs .k {
+  font-family: var(--mono);
+  font-size: 8.5px;
+  font-weight: 600;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: #555
+}
+
+#sheet .rp-truck .v {
+  font-size: 12px;
+  font-weight: 600;
+  margin-top: 2px
+}
+
+#sheet .rp-figs {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+  padding: 12px 0 11px;
+  border-bottom: 2px solid #141E19
+}
+
+#sheet .rp-figs .v {
+  font-family: var(--cond);
+  font-size: 24px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+  margin-top: 3px
+}
+
+#sheet .rp-figs .n {
+  font-size: 10px;
+  color: #444;
+  margin-top: 1px
+}
+
+#sheet .rp-block {
+  margin-top: 14px;
+  break-inside: avoid
+}
+
+#sheet .rp-h {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: #555;
+  margin: 0 0 6px;
+  break-after: avoid
+}
+
+#sheet .rp-short {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px
+}
+
+#sheet .rp-short li {
+  position: relative;
+  padding-left: 13px;
+  font-size: 11px;
+  line-height: 1.45
+}
+
+/* a border, not a fill: borders print whatever the print settings */
+#sheet .rp-short li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: .45em;
+  width: 0;
+  height: 0;
+  border: 3px solid #999;
+  border-radius: 50%
+}
+
+#sheet .rp-short li.pos::before {
+  border-color: #2F6B4F
+}
+
+#sheet .rp-short li.bad::before {
+  border-color: #B23A26
+}
+
+#sheet .rp-cols {
+  display: grid;
+  grid-template-columns: 1.1fr 1fr;
+  gap: 22px;
+  align-items: start
+}
+
+#sheet table.rp-pl,
+#sheet table.rp-table {
+  margin-top: 0
+}
+
+#sheet .rp-pl th {
+  padding: 0 4px 3px;
+  font-size: 8.5px
+}
+
+#sheet .rp-pl td {
+  padding: 3.5px 4px;
+  font-size: 11px;
+  border-bottom: 1px solid #e3e3e3
+}
+
+#sheet .rp-pl .pc {
+  width: 46px;
+  color: #666;
+  font-size: 10px
+}
+
+#sheet .rp-pl tr.cat td {
+  color: #333;
+  font-size: 10.5px
+}
+
+#sheet .rp-pl tr.cat td:first-child {
+  padding-left: 14px
+}
+
+#sheet .rp-pl tr.top td,
+#sheet .rp-pl tr.grp td,
+#sheet .rp-pl tr.sub-total td {
+  font-weight: 600
+}
+
+#sheet .rp-pl tr.sub-total td {
+  border-bottom-color: #999
+}
+
+#sheet .rp-pl tr.net td {
+  border-top: 2px solid #141E19;
+  border-bottom: none;
+  padding-top: 6px;
+  font-size: 12.5px;
+  font-weight: 700
+}
+
+#sheet .sub {
+  display: block;
+  margin-top: 1px;
+  font-family: var(--sans);
+  font-size: 9px;
+  font-weight: 400;
+  color: #666;
+  white-space: normal
+}
+
+#sheet .rp-pl .sub {
+  display: inline;
+  font-size: 9.5px
+}
+
+#sheet .rp-units {
+  display: grid;
+  gap: 8px
+}
+
+#sheet .rp-unit {
+  padding-bottom: 8px;
+  border-bottom: 1px solid #e3e3e3
+}
+
+#sheet .rp-unit:last-child {
+  padding-bottom: 0;
+  border-bottom: none
+}
+
+#sheet .rp-unit-h {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 600
+}
+
+#sheet .rp-unit-h span {
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 400;
+  color: #555
+}
+
+#sheet .rp-unit-figs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-top: 4px
+}
+
+#sheet .rp-unit-figs .k {
+  font-size: 8px;
+  letter-spacing: .08em
+}
+
+#sheet .rp-unit-figs .v {
+  margin-top: 1px;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums
+}
+
+#sheet .rp-unit-line {
+  margin: 3px 0 0;
+  font-size: 10.5px
+}
+
+#sheet .rp-hint {
+  margin: 4px 0 0;
+  font-size: 9.5px;
+  line-height: 1.45;
+  color: #555
+}
+
+#sheet .rp-caveat {
+  padding-left: 13px;
+  font-style: italic
+}
+
+#sheet .rp-payback p {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.5
+}
+
+#sheet .rp-payback p.rp-hint {
+  margin-top: 4px;
+  font-size: 9.5px
+}
+
+#sheet .rp-meter {
+  max-width: 360px;
+  height: 7px;
+  margin: 7px 0 2px;
+  border: 1px solid #141E19;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact
+}
+
+#sheet .rp-meter span {
+  display: block;
+  height: 100%;
+  background: #141E19
+}
+
+#sheet .rp-meter.done span {
+  background: #2F6B4F
+}
+
+#sheet .rp-sec {
+  margin-top: 22px
+}
+
+#sheet .rp-sec:first-child {
+  margin-top: 0
+}
+
+#sheet .rp-title {
+  margin: 0 0 4px;
+  padding-bottom: 5px;
+  border-bottom: 2px solid #141E19;
+  font-family: var(--cond);
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  break-after: avoid
+}
+
+#sheet .rp-title span {
+  margin-left: 8px;
+  font-family: var(--sans);
+  font-size: 10.5px;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+  color: #555
+}
+
+#sheet .rp-sec .rp-h {
+  margin-top: 14px
+}
+
+#sheet .rp-table th {
+  padding: 6px 4px;
+  font-size: 8.5px;
+  letter-spacing: .08em
+}
+
+#sheet .rp-table td {
+  padding: 5px 4px;
+  font-size: 10.5px;
+  vertical-align: top;
+  border-bottom: 1px solid #e3e3e3
+}
+
+#sheet .rp-table td.num {
+  white-space: nowrap
+}
+
+#sheet .rp-table td.days {
+  max-width: 62px
+}
+
+#sheet .rp-table tr,
+#sheet .rp-notes li {
+  break-inside: avoid
+}
+
+#sheet .rp-table tr.total td {
+  padding-top: 6px;
+  border-top: 1.5px solid #141E19;
+  border-bottom: none;
+  font-weight: 600
+}
+
+#sheet .rp-table tr.grp td {
+  padding-top: 8px;
+  border-bottom-color: #bbb;
+  font-weight: 600
+}
+
+#sheet .rp-table tr.muted td {
+  color: #555
+}
+
+#sheet .rp-table .sub-inline {
+  font-size: 9.5px;
+  font-weight: 400;
+  color: #666
+}
+
+#sheet .rp-empty {
+  margin: 6px 0 0;
+  font-size: 11px;
+  color: #555
+}
+
+#sheet .rp-notes ol {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding-left: 16px
+}
+
+#sheet .rp-notes li {
+  font-size: 10.5px;
+  line-height: 1.45
+}
+
+#sheet .rp-notes .sub {
+  font-family: var(--mono);
+  font-size: 9px
+}
+
 @media(prefers-reduced-motion:reduce) {
   * {
     transition: none !important
@@ -4007,20 +4452,6 @@ button.ops-tab.on .ops-tab-n {
 .ops-band .band-field select option {
   color: var(--ink);
   background: var(--card)
-}
-
-.band-check {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 42px;
-  font-size: 13px;
-  color: var(--band-soft);
-  cursor: pointer
-}
-
-.band-check input {
-  accent-color: var(--band-accent)
 }
 
 /* a from/to pair that wraps as one */

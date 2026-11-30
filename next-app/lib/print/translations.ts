@@ -117,33 +117,42 @@ const STRINGS: Record<string, { en: string; fr: string }> = {
     en: "This is an estimate only, based on configured cost/rate templates — actual trip costs and revenue may differ.",
     fr: "Ceci est une estimation uniquement, fondée sur les modèles de coûts/tarifs configurés — les coûts et recettes réels du voyage peuvent différer.",
   },
-
-  // truck report
-  standing_cost: { en: "Standing cost", fr: "Charge fixe" },
-  trip_prefix: { en: "Trip", fr: "Voyage" },
-  standing_prefix: { en: "Standing", fr: "Charge fixe" },
-  without_liters: { en: "without liters, not in the average", fr: "sans litres, hors moyenne" },
-  profit_and_loss: { en: "Profit & loss", fr: "Compte de résultat" },
-  total_expenses: { en: "Total expenses", fr: "Dépenses totales" },
-  net_profit_loss: { en: "Net profit / (loss)", fr: "Résultat net / (perte)" },
-  asset_breakeven: { en: "Asset breakeven", fr: "Seuil de rentabilité" },
-  total_investment: { en: "Total investment", fr: "Investissement total" },
-  purchase_date: { en: "Purchase date", fr: "Date d'achat" },
-  broke_even: { en: "Broke even", fr: "Seuil atteint" },
-  projected: { en: "Projected", fr: "Projeté" },
-  not_on_track: { en: "Not on track at current pace", fr: "Hors trajectoire au rythme actuel" },
-  no_purchase_cost: { en: "No purchase cost recorded", fr: "Aucun coût d'achat enregistré" },
-  too_early: { en: "Too early to project", fr: "Trop tôt pour une projection" },
-  purchase_cost: { en: "Purchase cost", fr: "Coût d'achat" },
-  recovered_to_date: { en: "Recovered to date", fr: "Récupéré à ce jour" },
-  purchase_costs_note: {
-    en: "Purchase costs are the investment, not an expense of the period: they are not in the profit & loss above.",
-    fr: "Les coûts d'achat constituent l'investissement, non une charge de la période : ils ne figurent pas au compte de résultat ci-dessus.",
-  },
 };
 
 export function t(lang: PrintLang, key: keyof typeof STRINGS): string {
   return STRINGS[key][lang];
+}
+
+// Dates as people write them: "7 Nov 2026", "7 nov. 2026" (and "1er" for
+// the first of the month in French). Calendar dates (YYYY-MM-DD) only --
+// turn a moment into the company's date with dayIn() first.
+const MONTHS: Record<PrintLang, string[]> = {
+  en: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
+  fr: ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."],
+};
+const ymd = (iso: string) => iso.slice(0, 10).split("-").map(Number) as [number, number, number];
+const dayNo = (lang: PrintLang, d: number) => (lang === "fr" && d === 1 ? "1er" : String(d));
+
+export function printDate(lang: PrintLang, iso: string, year = true): string {
+  const [y, m, d] = ymd(iso);
+  return `${dayNo(lang, d)} ${MONTHS[lang][m - 1]}${year ? " " + y : ""}`;
+}
+
+// A month, from "YYYY-MM" or a date: "Oct 2029", "oct. 2029".
+export function printMonth(lang: PrintLang, key: string): string {
+  const [y, m] = ymd(key.length === 7 ? key + "-01" : key);
+  return `${MONTHS[lang][m - 1]} ${y}`;
+}
+
+// "1–28 Nov 2026", "1 Oct – 28 Nov 2026", "1 Oct 2025 – 28 Nov 2026".
+// With year off, a range inside one year drops it.
+export function printSpan(lang: PrintLang, from: string, to: string, year = true): string {
+  const [fy, fm, fd] = ymd(from);
+  const [ty, tm, td] = ymd(to);
+  if (fy !== ty) return `${printDate(lang, from)} – ${printDate(lang, to)}`;
+  const tail = printDate(lang, to, year);
+  if (fm !== tm) return `${printDate(lang, from, false)} – ${tail}`;
+  return fd === td ? tail : `${dayNo(lang, fd)}–${tail}`;
 }
 
 // Fixed vocabulary (trip_costs/truck_costs categories, trip status) --
@@ -199,9 +208,10 @@ const INVOICE_TYPE_FR: Record<string, string> = {
   full: "Intégral",
 };
 
+// Printed as a name, capitalised like the French ones: "Fuel", "Border fees".
 export function catLabel(lang: PrintLang, code: string): string {
-  if (lang === "en") return englishLabel(code);
-  return CATEGORY_FR[code] ?? englishLabel(code);
+  const label = (lang === "fr" ? CATEGORY_FR[code] : undefined) ?? englishLabel(code);
+  return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
 export function statusLabel(lang: PrintLang, code: string): string {

@@ -1,23 +1,21 @@
 "use client";
 
 import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { m0, m2, num, lab, today } from "@/lib/format";
-import { Letterhead } from "@/lib/components/Company";
 import { Spinner } from "@/lib/components/Spinner";
 import { PageBand, type BandFig } from "@/lib/components/PageBand";
 import { betterWorse, kpi, pctDelta } from "@/lib/components/bandFigs";
 import { MonthlyChart } from "@/lib/components/MonthlyChart";
-import { TripLedgerBody } from "@/lib/components/TripLedgerBody";
-import { t, catLabel, type PrintLang } from "@/lib/print/translations";
+import type { PrintLang } from "@/lib/print/translations";
 import { CAPITAL_CATEGORIES, NON_CASH_CATEGORIES } from "@/lib/trucks/costs";
 import { RANGES, dayLabel, resolveRange, type RangeKey, type ReportRange } from "@/lib/reports/periods";
 import { headline, isEmpty, plainWords } from "@/lib/reports/summary";
 import { collectionFigures, dataChecks, payState, tripRows, unitFigures, type Check, type Flag, type TripRow, type Units } from "@/lib/reports/detail";
 import { CompareBody, compareFigs, compareTitle, type CompareView } from "./compare-views";
+import { TruckReportSheet, type PrintDepth } from "./print-sheet";
 import type { BootstrapPayload, Breakeven, CategoryAmount, CompareReport, TruckReport } from "@/lib/types";
 import { useCompanyTimeZone } from "@/lib/components/CompanyTimeZone";
 import { CashAccountField, useCashAccountChoice } from "@/lib/components/CashAccountField";
@@ -30,10 +28,6 @@ const CAN_EDIT_COMMERCIAL = ["owner", "admin", "finance"];
 // first so a new entry doesn't default to a purchase.
 const OWNING_CATS = ["maintenance", "repairs", "tyres", "insurance", "licensing", "depreciation", "other"];
 const BUYING_CATS = ["purchase", "clearing", "registration"];
-
-// Accounting convention, kept for the printed report: a loss is shown in
-// parentheses rather than with a leading minus sign.
-const pl = (n: number) => (n < 0 ? "(" + m2(Math.abs(n)) + ")" : m2(n));
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -53,6 +47,27 @@ const VIEWS: { key: View; label: string; kicker: string }[] = [
 ];
 
 const validDate = (d: string | null) => (d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : "");
+
+// What the printout holds (see print-sheet.tsx).
+const DEPTHS: { key: PrintDepth; label: string; title: string }[] = [
+  { key: "summary", label: "Summary", title: "One page for the truck's owner: its result, where the money went, per trip, per km and per day, and its payback." },
+  { key: "full", label: "Full", title: "The summary page, then every trip, every cost and what to check." },
+  { key: "ledgers", label: "Full + trip ledgers", title: "The full report, then each trip's ledger on its own page." },
+];
+
+// The report's query string: the period, the period it's compared with,
+// and each trip's full ledger when the printout needs it.
+function reportQuery(r: ReportRange, ledgers = false) {
+  const qs = new URLSearchParams();
+  if (r.from) qs.set("from", r.from);
+  if (r.to) qs.set("to", r.to);
+  if (r.previous) {
+    qs.set("prevFrom", r.previous.from);
+    qs.set("prevTo", r.previous.to);
+  }
+  if (ledgers) qs.set("includeLedgers", "1");
+  return qs.toString();
+}
 
 export default function ReportsPage() {
   const router = useRouter();
@@ -75,9 +90,12 @@ export default function ReportsPage() {
   const [reportError, setReportError] = useState<string | null>(null);
   const [loadingReport, setLoadingReport] = useState(false);
   const [adding, setAdding] = useState(false);
-  const [printing, setPrinting] = useState(false);
+  // The report being printed: the one on screen, or the same one with
+  // each trip's ledger, fetched when the printout asks for them.
+  const [printing, setPrinting] = useState<TruckReport | null>(null);
+  const [preparing, setPreparing] = useState(false);
   const [printLang, setPrintLang] = useState<PrintLang>("en");
-  const [includeLedgers, setIncludeLedgers] = useState(false);
+  const [printDepth, setPrintDepth] = useState<PrintDepth>("full");
   // ?view= opens a side-by-side view (trucks, routes, customers) directly.
   const [view, setView] = useState<View>(() => VIEWS.find((v) => v.key === searchParams.get("view"))?.key ?? "truck");
   const [compare, setCompare] = useState<CompareReport | null>(null);
@@ -114,15 +132,7 @@ export default function ReportsPage() {
     const mine = ++requests.current;
     setLoadingReport(true);
     setReportError(null);
-    const qs = new URLSearchParams();
-    if (r.from) qs.set("from", r.from);
-    if (r.to) qs.set("to", r.to);
-    if (r.previous) {
-      qs.set("prevFrom", r.previous.from);
-      qs.set("prevTo", r.previous.to);
-    }
-    if (includeLedgers) qs.set("includeLedgers", "1");
-    const res = await fetch(`/api/reports/trucks/${id}?${qs.toString()}`);
+    const res = await fetch(`/api/reports/trucks/${id}?${reportQuery(r)}`);
     if (mine !== requests.current) return;
     setLoadingReport(false);
     if (!res.ok) {
@@ -164,10 +174,10 @@ export default function ReportsPage() {
   const oneTruck = view === "truck";
   useEffect(() => {
     if (!oneTruck || !truckId || !range) return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- refetching the report when the selected truck, period, or ledger toggle changes
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- refetching the report when the selected truck or period changes
     loadReport(truckId, range);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- deliberate: only the view, the truck, the period's dates (and the dates it's compared with) and the ledger toggle should trigger a refetch
-  }, [oneTruck, truckId, range?.from, range?.to, range?.previous?.from, range?.previous?.to, includeLedgers]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- deliberate: only the view, the truck and the period's dates (and the dates it's compared with) should trigger a refetch
+  }, [oneTruck, truckId, range?.from, range?.to, range?.previous?.from, range?.previous?.to]);
 
   useEffect(() => {
     if (oneTruck || !range) return;
@@ -189,6 +199,27 @@ export default function ReportsPage() {
   const preset = RANGES.find((r) => r.key === rangeKey);
   const periodLabel = range ? [preset && !["all", "custom"].includes(preset.key) ? preset.label : null, range.label].filter(Boolean).join(" · ") : undefined;
   const compared = !oneTruck && compare && range && !loadingCompare ? compare : null;
+
+  // Print what's on screen; with trip ledgers, fetch the same report with
+  // each trip's costs first.
+  async function startPrint() {
+    if (!report || !range || preparing) return;
+    if (printDepth !== "ledgers") {
+      setPrinting(report);
+      return;
+    }
+    setPreparing(true);
+    try {
+      const res = await fetch(`/api/reports/trucks/${report.truck.id}?${reportQuery(range, true)}`);
+      const body = await res.json().catch(() => ({}));
+      if (res.ok) setPrinting(body);
+      else toast.error(`Couldn't get the trip ledgers: ${body.error || res.statusText}`);
+    } catch {
+      toast.error("Couldn't get the trip ledgers. Check the connection and try again.");
+    } finally {
+      setPreparing(false);
+    }
+  }
 
   function openTruck(id: string) {
     setTruckId(id);
@@ -238,7 +269,7 @@ export default function ReportsPage() {
               <>
                 <button type="button" className={"chip" + (printLang === "en" ? " on" : "")} aria-pressed={printLang === "en"} onClick={() => setPrintLang("en")}>EN</button>
                 <button type="button" className={"chip" + (printLang === "fr" ? " on" : "")} aria-pressed={printLang === "fr"} onClick={() => setPrintLang("fr")}>FR</button>
-                <button type="button" className="ops-cta" onClick={() => setPrinting(true)}>Print / PDF</button>
+                <button type="button" className="ops-cta" disabled={preparing} onClick={startPrint}>{preparing ? "Preparing…" : "Print / PDF"}</button>
               </>
             ) : null}
           </>
@@ -276,11 +307,17 @@ export default function ReportsPage() {
               </div>
             </div>
           ) : null}
-          {oneTruck ? (
-            <label className="band-check" htmlFor="rLedgers">
-              <input id="rLedgers" type="checkbox" checked={includeLedgers} onChange={(e) => setIncludeLedgers(e.target.checked)} />
-              Include trip ledgers when printing
-            </label>
+          {oneTruck && truck ? (
+            <div className="band-field">
+              <span className="band-label" id="rPrint">Print</span>
+              <div className="band-chips" role="group" aria-labelledby="rPrint">
+                {DEPTHS.map((d) => (
+                  <button key={d.key} type="button" title={d.title} className={"chip" + (d.key === printDepth ? " on" : "")} aria-pressed={d.key === printDepth} onClick={() => setPrintDepth(d.key)}>
+                    {d.label}
+                  </button>
+                ))}
+              </div>
+            </div>
           ) : null}
         </div>
       </PageBand>
@@ -311,7 +348,7 @@ export default function ReportsPage() {
         />
       ) : null}
 
-      {printing && report && oneTruck ? <ReportPrintSheet report={report} lang={printLang} onDone={() => setPrinting(false)} /> : null}
+      {printing ? <TruckReportSheet report={printing} lang={printLang} depth={printDepth} onDone={() => setPrinting(null)} /> : null}
     </>
   );
 }
@@ -1230,119 +1267,5 @@ function AddTruckCostForm({
       {inCashbook ? <CashAccountField id="tcAccount" direction="out" currency={currency} choice={cashAccount} /> : null}
       <button className="primary" type="submit" disabled={saving}>{saving ? "Saving…" : "Save cost"}</button>
     </form>
-  );
-}
-
-function ReportPrintSheet({ report, lang, onDone }: { report: TruckReport; lang: PrintLang; onDone: () => void }) {
-  useEffect(() => {
-    const handler = () => onDone();
-    window.addEventListener("afterprint", handler);
-    return () => window.removeEventListener("afterprint", handler);
-  }, [onDone]);
-
-  return createPortal(
-    <div id="sheet">
-      <div className="ih">
-        <Letterhead />
-        <div className="im">
-          <div className="big">{t(lang, "truck_report")}</div>
-          {report.truck.fleet_no} · {report.truck.horse_reg}<br />
-          {report.from || "start"} – {report.to || "present"}
-        </div>
-      </div>
-      <table>
-        <thead><tr><th>{t(lang, "trip")}</th><th>{t(lang, "route")}</th><th>{t(lang, "loaded")}</th><th className="num">{t(lang, "days")}</th><th className="num">{t(lang, "revenue")}</th><th className="num">{t(lang, "cost")}</th><th className="num">{t(lang, "margin")}</th></tr></thead>
-        <tbody>
-          {tripRows(report).map(({ trip: tr, days }) => (
-            <tr key={tr.trip_id}>
-              <td>{tr.trip_no}</td>
-              <td>{tr.route}</td>
-              <td>{tr.actual_load_date || "—"}</td>
-              <td className="num">{days ?? "—"}</td>
-              <td className="num">{m2(tr.revenue_usd)}</td>
-              <td className="num">{m2(tr.cost_usd)}</td>
-              <td className="num">{m2(tr.margin_usd)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {[
-        { key: "standing_cost" as const, rows: report.standingCosts.filter((c) => !CAPITAL_CATEGORIES.has(c.category)) },
-        { key: "purchase_cost" as const, rows: report.standingCosts.filter((c) => CAPITAL_CATEGORIES.has(c.category)) },
-      ].map((group) => group.rows.length ? (
-        <table key={group.key} style={{ marginTop: 18 }}>
-          <thead><tr><th>{t(lang, group.key)}</th><th>{t(lang, "date")}</th><th className="num">{t(lang, "amount")}</th></tr></thead>
-          <tbody>
-            {group.rows.map((c) => (
-              <tr key={c.id}>
-                <td>{catLabel(lang, c.category)}{c.description ? " — " + c.description : ""}</td>
-                <td>{c.incurred_on}</td>
-                <td className="num">{m2(c.amount_usd)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      ) : null)}
-      {report.capitalExpenses > 0 ? <p style={{ fontSize: 10.5, color: "#555", marginTop: 6 }}>{t(lang, "purchase_costs_note")}</p> : null}
-
-      <h4 style={{ fontFamily: "var(--mono)", fontSize: 10, fontWeight: 600, letterSpacing: ".12em", textTransform: "uppercase", color: "#555", marginTop: 26 }}>
-        {t(lang, "profit_and_loss")}
-      </h4>
-      <table style={{ marginTop: 8 }}>
-        <tbody>
-          <tr><td>{t(lang, "revenue")}</td><td className="num">{m2(report.tripRevenue)}</td></tr>
-          {report.tripExpensesByCategory.map((c) => (
-            <tr key={"t-" + c.category}>
-              <td>{t(lang, "trip_prefix")}: {catLabel(lang, c.category)}{c.liters ? ` (${num(c.liters)} L · avg ${m2(c.avgPricePerLiterUsd)}/L${c.withoutLitersUsd ? ` · ${m2(c.withoutLitersUsd)} ${t(lang, "without_liters")}` : ""})` : ""}</td>
-              <td className="num">− {m2(c.amountUsd)}</td>
-            </tr>
-          ))}
-          {report.standingExpensesByCategory.map((c) => (
-            <tr key={"s-" + c.category}><td>{t(lang, "standing_prefix")}: {catLabel(lang, c.category)}</td><td className="num">− {m2(c.amountUsd)}</td></tr>
-          ))}
-          {report.emptyReturnExpenses > 0 ? (
-            <tr><td style={{ color: "#555" }}>{t(lang, "empty_return_total")}</td><td className="num" style={{ color: "#555" }}>{m2(report.emptyReturnExpenses)}</td></tr>
-          ) : null}
-        </tbody>
-      </table>
-      <div className="totals">
-        <div><span>{t(lang, "total_expenses")}</span><span>− {m2(report.totalExpenses)}</span></div>
-        <div className="due"><span>{t(lang, "net_profit_loss")}</span><span>{pl(report.margin)}</span></div>
-      </div>
-      {report.breakeven.status !== "no_data" ? (
-        <>
-          <h4 style={{ fontFamily: "var(--mono)", fontSize: 10, fontWeight: 600, letterSpacing: ".12em", textTransform: "uppercase", color: "#555", marginTop: 26 }}>
-            {t(lang, "asset_breakeven")}
-          </h4>
-          <table style={{ marginTop: 8 }}>
-            <tbody>
-              <tr><td>{t(lang, "total_investment")}</td><td className="num">{m2(report.breakeven.investment)}</td></tr>
-              <tr><td>{t(lang, "purchase_date")}</td><td className="num">{report.breakeven.startDate}</td></tr>
-              <tr><td>{t(lang, "recovered_to_date")}</td><td className="num">{pl(report.breakeven.recovered)}</td></tr>
-              <tr>
-                <td>{t(lang, "status")}</td>
-                <td className="num">
-                  {report.breakeven.status === "reached"
-                    ? `${t(lang, "broke_even")} ${monthLabel(report.breakeven.reachedOn)}`
-                    : report.breakeven.status === "projected"
-                      ? `${t(lang, "projected")} ${monthLabel(report.breakeven.projectedOn)}`
-                      : report.breakeven.status === "no_investment"
-                        ? t(lang, "no_purchase_cost")
-                        : report.breakeven.status === "too_early"
-                          ? t(lang, "too_early")
-                          : t(lang, "not_on_track")}
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </>
-      ) : null}
-      {report.trips.map((tr) => tr.costs ? (
-        <div key={tr.trip_id} style={{ pageBreakBefore: "always" }}>
-          <TripLedgerBody trip={tr} costs={tr.costs} allocations={tr.allocations} lang={lang} />
-        </div>
-      ) : null)}
-    </div>,
-    document.body,
   );
 }

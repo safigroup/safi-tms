@@ -124,6 +124,16 @@ Trailers move between trucks, so each trip records its own (`trips.trailer_reg`,
 - **Checks** say what to put right before relying on the figures: trips with no costs or no revenue, fuel logged without litres, routes with no distance, trips still on the road. Each names its trips.
 - **Has it been paid?** splits what the period's trips earned into collected, invoiced and not due, overdue, and not invoiced yet; each trip row shows its own. A trip reaches invoices through their lines, and payments are recorded against the whole invoice, so each line takes its invoice's paid and overdue fractions (`lib/reports/collections.ts`): a half-paid invoice for two trips has collected half of each. Cancelled invoices count for nothing; other currencies convert at the rate on file the day the invoice was issued. These figures are visible to every role, like receivables in `/api/bootstrap`.
 
+### Printing it
+
+`app/(app)/reports/print-sheet.tsx`, in English or French. **Print** in the band picks how much:
+
+- **Summary**: one page for the truck's owner: the truck (fleet no., plate, current trailer, make), what it earned, cost, made and collected, In short, where the money went, per trip / km / day, and its payback. It always fits one page: it's measured at the paper's width before the print dialog opens and scaled down if it runs over. What makes the figures incomplete (trips with no costs or revenue, trips still on the road, invoices with no exchange rate) is said under In short, since the summary goes out without the notes.
+- **Full** (the default): that page, then every trip (From → To, customer, the trailer that went, days, km, earned, costs, left, paid) with totals, every cost by type, owning costs by type with depreciation on one line, and the checks naming their trips.
+- **Full + trip ledgers**: each trip's ledger after that, from its own page (`TripLedgerBody` with `slim`, one header line instead of the letterhead). The ledgers are fetched only when printing, so choosing it doesn't reload the page.
+
+The sentences and checks are the screen's own (`plainWords`, `dataChecks`), which take a language; change a rule once and both follow. Whole dollars on the first page, cents in the detail, losses in parentheses. Page 1 shows the three largest costs of each kind and folds the rest into one line; the detail lists them all. Dates print as people write them (`printDate`, `printSpan`, `printMonth` in `lib/print/translations.ts`). The footer (company, truck, period, "Page 2 of 5") uses `@page` margin boxes, which Chrome and Edge print; other browsers leave it off.
+
 ### Side by side
 
 Tabs in the band switch from one truck to **All trucks**, **Routes** or **Customers**, over the same period (`?view=trucks|routes|customers` links straight to one). `GET /api/reports/compare` returns all three at once, using the truck report's rules, so a truck's row and its own report agree. Each view opens with plain sentences (`lib/reports/compareWords.ts`) and bars for its key figure, then a table sorted by clicking its headings with a total row:

@@ -69,7 +69,7 @@ export async function GET(
   const [{ data: truck }, tripsResult, costsResult, routesResult, fleet] = await Promise.all([
     ctx.admin
       .from("trucks")
-      .select("id, fleet_no, horse_reg, is_active, purchase_date, truck_type")
+      .select("id, fleet_no, horse_reg, trailer_reg, make_model, is_active, purchase_date, truck_type")
       .eq("id", id)
       .eq("org_id", ctx.orgId)
       .maybeSingle(),

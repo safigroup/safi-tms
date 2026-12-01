@@ -23,21 +23,21 @@ export type PrintDepth = "summary" | "full" | "ledgers";
 
 // Whole dollars on the first page, cents in the detail. A loss or a
 // negative balance is shown in parentheses, as accounts are.
-const whole = (n: number) => {
+export const whole = (n: number) => {
   const r = Math.round(n);
   return (r === 0 ? 0 : r).toLocaleString("en-US");
 };
-const acct0 = (n: number) => (n <= -0.5 ? `(${whole(-n)})` : whole(n));
-const acct2 = (n: number) => (n <= -0.005 ? `(${n2(-n)})` : n2(Math.max(0, n)));
+export const acct0 = (n: number) => (n <= -0.5 ? `(${whole(-n)})` : whole(n));
+export const acct2 = (n: number) => (n <= -0.005 ? `(${n2(-n)})` : n2(Math.max(0, n)));
 const pct = (part: number, whole_: number) => Math.round((part / whole_) * 100);
 
 // "24%", "24 %".
-const pctText = (lang: PrintLang, n: string | number) => (lang === "fr" ? `${n}\u00a0%` : `${n}%`);
+export const pctText = (lang: PrintLang, n: string | number) => (lang === "fr" ? `${n}\u00a0%` : `${n}%`);
 
 const plural = (n: number, one: string, many: string) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 const pluralFr = (n: number, one: string, many: string) => `${n.toLocaleString("en-US")} ${n <= 1 ? one : many}`;
 
-const WORDS = {
+export const WORDS = {
   en: {
     title: "Truck report",
     allTimeTo: (d: string) => `All time, to ${d}`,
@@ -239,10 +239,10 @@ const WORDS = {
     of: "sur",
   },
 };
-type Words = (typeof WORDS)["en"];
+export type Words = (typeof WORDS)["en"];
 
 // The period as printed: its dates, or "All time, to <today>".
-function periodLabel(W: Words, lang: PrintLang, r: TruckReport, todayIso: string) {
+export function periodLabel(W: Words, lang: PrintLang, r: { from: string | null; to: string | null }, todayIso: string) {
   if (r.from && r.to) return printSpan(lang, r.from, r.to);
   if (r.from) return W.fromOn(printDate(lang, r.from));
   if (r.to) return W.upTo(printDate(lang, r.to));
@@ -252,29 +252,50 @@ function periodLabel(W: Words, lang: PrintLang, r: TruckReport, todayIso: string
 // The paper the sheet prints on: A4 less globals.css's 16mm margins.
 const PAGE = { widthMm: 178, heightPx: (265 * 96) / 25.4 };
 
-// The first page is one page, whatever it has to say: laid out off screen
-// at the paper's width and, if it runs over, scaled down to fit.
-function fitFirstPage(sheet: HTMLElement, first: HTMLElement) {
-  first.style.removeProperty("zoom");
+// A truck's summary is one page, whatever it has to say: each is laid out
+// off screen at the paper's width and, if it runs over, scaled down to fit.
+// Run from a layout effect, so before the page's own effect opens the
+// print dialog.
+export function fitSummaryPages(sheet: HTMLElement) {
+  const pages = [...sheet.querySelectorAll<HTMLElement>(".rp-first")];
+  pages.forEach((page) => page.style.removeProperty("zoom"));
   const was = sheet.style.cssText;
   sheet.style.cssText = `display:block;position:absolute;visibility:hidden;left:0;top:0;width:${PAGE.widthMm}mm`;
-  const height = first.getBoundingClientRect().height;
+  const heights = pages.map((page) => page.getBoundingClientRect().height);
   sheet.style.cssText = was;
   const room = PAGE.heightPx - 6;
-  if (height > room) first.style.setProperty("zoom", String(Math.max(0.6, room / height)));
+  pages.forEach((page, i) => {
+    if (heights[i] > room) page.style.setProperty("zoom", String(Math.max(0.6, room / heights[i])));
+  });
 }
 
-// A CSS string, for the page footer.
+// The page footer, in the margin: what this is on the left, "Page 2 of 5"
+// on the right. `page` is a CSS named page, or "" for every page. Chrome
+// and Edge print margin boxes; elsewhere the footer is simply left off.
+export function footerCss(W: Words, label: string, page = "", size = "") {
+  const font = "font: 7.5pt Helvetica, Arial, sans-serif; color: #555";
+  return `@page ${page} {
+    ${size ? `size: ${size};` : ""}
+    @bottom-left { content: ${cssString(label)}; ${font} }
+    @bottom-right { content: ${cssString(W.page + " ")} counter(page) ${cssString(" " + W.of + " ")} counter(pages); ${font} }
+  }`;
+}
+
+// What a truck's pages say in their footer.
+export function truckLabel(W: Words, company: string, report: TruckReport, period: string) {
+  const name = [report.truck.fleet_no, report.truck.horse_reg].filter(Boolean).join(" · ");
+  return [company, `${W.title} ${name}`, period].filter(Boolean).join(" · ");
+}
+
+// A CSS string.
 const cssString = (s: string) => `"${s.replace(/[\\"]/g, "\\$&").replace(/[\r\n]+/g, " ")}"`;
 
 export function TruckReportSheet({ report, lang, depth, onDone }: { report: TruckReport; lang: PrintLang; depth: PrintDepth; onDone: () => void }) {
   const timeZone = useCompanyTimeZone();
   const company = useCompany();
   const sheetRef = useRef<HTMLDivElement>(null);
-  const firstRef = useRef<HTMLElement>(null);
-  // Before the page's own effect opens the print dialog.
   useLayoutEffect(() => {
-    if (sheetRef.current && firstRef.current) fitFirstPage(sheetRef.current, firstRef.current);
+    if (sheetRef.current) fitSummaryPages(sheetRef.current);
   }, [report, lang]);
   useEffect(() => {
     const handler = () => onDone();
@@ -284,39 +305,11 @@ export function TruckReportSheet({ report, lang, depth, onDone }: { report: Truc
 
   const W = WORDS[lang];
   const todayIso = today(timeZone);
-  const period = periodLabel(W, lang, report, todayIso);
-  const prev = report.previous;
-  const previousLabel = prev ? printSpan(lang, prev.from, prev.to, prev.to.slice(0, 4) !== todayIso.slice(0, 4)) : null;
-  const truckName = [report.truck.fleet_no, report.truck.horse_reg].filter(Boolean).join(" · ");
-  // Page margin boxes: Chrome and Edge print them; elsewhere the footer is
-  // simply left off.
-  const footer = `@page {
-    @bottom-left { content: ${cssString([company.name, `${W.title} ${truckName}`, period].filter(Boolean).join(" · "))}; font: 7.5pt Helvetica, Arial, sans-serif; color: #555 }
-    @bottom-right { content: ${cssString(W.page + " ")} counter(page) ${cssString(" " + W.of + " ")} counter(pages); font: 7.5pt Helvetica, Arial, sans-serif; color: #555 }
-  }`;
 
   return createPortal(
     <div id="sheet" className="rp" lang={lang} ref={sheetRef}>
-      <style>{footer}</style>
-      <section className="rp-first" ref={firstRef}>
-        <div className="ih">
-          <Letterhead />
-          <div className="im">
-            <div className="big">{W.title}</div>
-            {period}<br />
-            {W.printed(printDate(lang, todayIso))}<br />
-            {W.inUsd}
-          </div>
-        </div>
-        <TruckBlock report={report} W={W} lang={lang} />
-        <Figures report={report} W={W} />
-        <ShortLines report={report} W={W} lang={lang} previousLabel={previousLabel} />
-        <div className="rp-cols">
-          <MoneySummary report={report} W={W} lang={lang} />
-          <UnitsSummary report={report} W={W} todayIso={todayIso} />
-        </div>
-        <Payback breakeven={report.breakeven} purchaseDate={report.truck.purchase_date} W={W} lang={lang} />
-      </section>
+      <style>{footerCss(W, truckLabel(W, company.name, report, periodLabel(W, lang, report, todayIso)))}</style>
+      <SummaryPage report={report} lang={lang} todayIso={todayIso} />
 
       {depth !== "summary" ? (
         <section className="rp-detail">
@@ -335,6 +328,36 @@ export function TruckReportSheet({ report, lang, depth, onDone }: { report: Truc
         : null}
     </div>,
     document.body,
+  );
+}
+
+// One truck on one page: the first page of its own report, and its page in
+// the fleet pack (fleet-sheet.tsx). `page` names its CSS page, for a footer
+// of its own.
+export function SummaryPage({ report, lang, todayIso, page }: { report: TruckReport; lang: PrintLang; todayIso: string; page?: string }) {
+  const W = WORDS[lang];
+  const prev = report.previous;
+  const previousLabel = prev ? printSpan(lang, prev.from, prev.to, prev.to.slice(0, 4) !== todayIso.slice(0, 4)) : null;
+  return (
+    <section className="rp-first" style={page ? { page } : undefined}>
+      <div className="ih">
+        <Letterhead />
+        <div className="im">
+          <div className="big">{W.title}</div>
+          {periodLabel(W, lang, report, todayIso)}<br />
+          {W.printed(printDate(lang, todayIso))}<br />
+          {W.inUsd}
+        </div>
+      </div>
+      <TruckBlock report={report} W={W} lang={lang} />
+      <Figures report={report} W={W} />
+      <ShortLines report={report} W={W} lang={lang} previousLabel={previousLabel} />
+      <div className="rp-cols">
+        <MoneySummary report={report} W={W} lang={lang} />
+        <UnitsSummary report={report} W={W} todayIso={todayIso} />
+      </div>
+      <Payback breakeven={report.breakeven} purchaseDate={report.truck.purchase_date} W={W} lang={lang} />
+    </section>
   );
 }
 

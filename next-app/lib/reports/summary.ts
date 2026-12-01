@@ -15,15 +15,15 @@ export type Line = { key: string; tone: Tone; lead: string; text: string };
 
 // Where the lines are read: on screen (English), or printed in either language.
 export type Say = { lang: PrintLang; print: boolean };
-const SCREEN: Say = { lang: "en", print: false };
+export const SCREEN: Say = { lang: "en", print: false };
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 // French counts 0 and 1 as singular.
-const nb = (n: number, one: string, many: string) => `${n} ${n <= 1 ? one : many}`;
+export const nb = (n: number, one: string, many: string) => `${n} ${n <= 1 ? one : many}`;
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const pct = (part: number, whole: number) => Math.round((part / whole) * 100);
 // French sets a (non-breaking) space before %.
-const pc = (s: Say, n: number) => (s.lang === "fr" ? `${n} %` : `${n}%`);
+export const pc = (s: Say, n: number) => (s.lang === "fr" ? `${n} %` : `${n}%`);
 const catName = (s: Say, code: string) => (s.lang === "fr" ? catLabel("fr", code) : cap(lab(code)));
 
 function ordinal(n: number) {

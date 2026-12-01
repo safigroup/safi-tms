@@ -1,72 +1,105 @@
 import { m0, m2 } from "@/lib/format";
 import type { CompareMoney, CompareReport, CompareTruck } from "@/lib/types";
-import type { Line } from "./summary";
+import { nb, pc, SCREEN, type Line, type Say } from "./summary";
 
 // The fleet, routes and customers in plain words: a few sentences each,
 // worked out by fixed rules from the comparison's own figures, so every
-// sentence can be traced to a number in the table below it.
+// sentence can be traced to a number in the table below it. The trucks'
+// sentences are also printed, in English or French (the fleet report).
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const pct = (part: number, whole: number) => Math.round((part / whole) * 100);
 const sum = <T>(xs: T[], f: (x: T) => number) => xs.reduce((s, x) => s + f(x), 0);
 
 // "A", "A and B", "A, B and C", "A, B, C and 2 others".
-function names(xs: string[], max = 3) {
-  if (xs.length <= max) return xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}` : xs[0] ?? "";
-  return `${xs.slice(0, max).join(", ")} and ${plural(xs.length - max, "other")}`;
+function names(xs: string[], max = 3, s: Say = SCREEN) {
+  const and = s.lang === "fr" ? "et" : "and";
+  if (xs.length <= max) return xs.length > 1 ? `${xs.slice(0, -1).join(", ")} ${and} ${xs.at(-1)}` : xs[0] ?? "";
+  const more = xs.length - max;
+  return `${xs.slice(0, max).join(", ")} ${and} ${s.lang === "fr" ? nb(more, "autre", "autres") : plural(more, "other")}`;
 }
 
 // What the period earned, against what's been collected of it.
-function collectedLine(rows: CompareMoney[]): Line | null {
+function collectedLine(rows: CompareMoney[], s: Say = SCREEN): Line | null {
   const revenue = sum(rows, (r) => r.revenue);
   if (revenue <= 0) return null;
   const collected = sum(rows, (r) => r.collected);
   const overdue = sum(rows, (r) => r.overdue);
   const notInvoiced = sum(rows, (r) => Math.max(0, r.revenue - r.invoiced));
+  const fr = s.lang === "fr";
   if (collected >= revenue - 0.5) {
-    return { key: "collected", tone: "pos", lead: "All of it has been collected.", text: `Every dollar of the ${m0(revenue)} earned has been paid.` };
+    return fr
+      ? { key: "collected", tone: "pos", lead: "Tout a été encaissé.", text: `Les ${m0(revenue)} rapportés ont été payés en totalité.` }
+      : { key: "collected", tone: "pos", lead: "All of it has been collected.", text: `Every dollar of the ${m0(revenue)} earned has been paid.` };
   }
-  const so = `${pct(collected, revenue)}% of the ${m0(revenue)} earned has been collected so far.`;
+  const share = pct(collected, revenue);
+  const so = fr
+    ? `${pc(s, share)} des ${m0(revenue)} rapportés ont été encaissés à ce jour.`
+    : `${share}% of the ${m0(revenue)} earned has been collected so far.`;
   if (overdue >= 0.5) {
-    return { key: "collected", tone: "bad", lead: `${m0(overdue)} is overdue.`, text: so + (notInvoiced >= 0.5 ? ` Another ${m0(notInvoiced)} hasn't been invoiced yet.` : "") };
+    const more = notInvoiced >= 0.5
+      ? fr ? ` Et ${m0(notInvoiced)} ne sont pas encore facturés.` : ` Another ${m0(notInvoiced)} hasn't been invoiced yet.`
+      : "";
+    return { key: "collected", tone: "bad", lead: fr ? `${m0(overdue)} en retard de paiement.` : `${m0(overdue)} is overdue.`, text: so + more };
   }
   if (notInvoiced >= 0.5) {
-    return { key: "collected", tone: "info", lead: `${m0(notInvoiced)} earned hasn't been invoiced yet.`, text: so };
+    return { key: "collected", tone: "info", lead: fr ? `${m0(notInvoiced)} rapportés, pas encore facturés.` : `${m0(notInvoiced)} earned hasn't been invoiced yet.`, text: so };
   }
-  return { key: "collected", tone: "info", lead: `${pct(collected, revenue)}% collected so far.`, text: "The rest is invoiced and not due yet." };
+  return fr
+    ? { key: "collected", tone: "info", lead: `${pc(s, share)} encaissés à ce jour.`, text: "Le reste est facturé et pas encore échu." }
+    : { key: "collected", tone: "info", lead: `${share}% collected so far.`, text: "The rest is invoiced and not due yet." };
 }
 
-export function truckWords(c: CompareReport): Line[] {
+export function truckWords(c: CompareReport, s: Say = SCREEN): Line[] {
   const rows = c.trucks;
-  if (!rows.length) return [{ key: "none", tone: "info", lead: "No trucks to compare yet.", text: "Add trucks under Admin → Fleet." }];
+  const fr = s.lang === "fr";
+  if (!rows.length) {
+    return [fr
+      ? { key: "none", tone: "info", lead: "Aucun camion à comparer.", text: "Ajoutez des camions dans Admin → Fleet." }
+      : { key: "none", tone: "info", lead: "No trucks to compare yet.", text: "Add trucks under Admin → Fleet." }];
+  }
   const lines: Line[] = [];
   const revenue = sum(rows, (r) => r.revenue);
   const costs = sum(rows, (r) => r.tripCosts + r.owningCosts);
   const profit = revenue - costs;
   const trips = sum(rows, (r) => r.trips);
   const fleet = plural(rows.length, "truck");
+  const nTrips = (n: number) => (fr ? nb(n, "voyage", "voyages") : plural(n, "trip"));
+  // "Le camion a" / "Les 8 camions ont".
+  const fleetFr = rows.length === 1 ? "Le camion a" : `Les ${rows.length} camions ont`;
 
   if (revenue <= 0) {
-    lines.push({ key: "result", tone: "info", lead: "Nothing earned in this period.", text: costs > 0 ? `The ${fleet} cost ${m0(costs)} to run and own.` : "No trips were loaded and no costs were logged." });
+    lines.push(fr
+      ? { key: "result", tone: "info", lead: "Aucune recette sur cette période.", text: costs > 0 ? `${fleetFr} tout de même coûté ${m0(costs)}.` : "Aucun voyage chargé et aucun coût saisi." }
+      : { key: "result", tone: "info", lead: "Nothing earned in this period.", text: costs > 0 ? `The ${fleet} cost ${m0(costs)} to run and own.` : "No trips were loaded and no costs were logged." });
   } else if (profit >= 0) {
+    const cents = pct(profit, revenue);
     lines.push({
       key: "result",
       tone: "pos",
-      lead: `The fleet kept ${plural(pct(profit, revenue), "cent")} of every dollar it earned.`,
-      text: `${fleet[0].toUpperCase() + fleet.slice(1)} earned ${m0(revenue)} from ${plural(trips, "trip")} and cost ${m0(costs)} to run and own, leaving ${m0(profit)}.`,
+      lead: fr ? `La flotte a gardé ${nb(cents, "cent", "cents")} sur chaque dollar gagné.` : `The fleet kept ${plural(cents, "cent")} of every dollar it earned.`,
+      text: fr
+        ? `${fleetFr} rapporté ${m0(revenue)} sur ${nTrips(trips)} pour un coût de ${m0(costs)}, soit un reste de ${m0(profit)}.`
+        : `${fleet[0].toUpperCase() + fleet.slice(1)} earned ${m0(revenue)} from ${plural(trips, "trip")} and cost ${m0(costs)} to run and own, leaving ${m0(profit)}.`,
     });
   } else {
     lines.push({
       key: "result",
       tone: "bad",
-      lead: `The fleet spent ${m2(costs / revenue)} for every dollar it earned.`,
-      text: `${fleet[0].toUpperCase() + fleet.slice(1)} earned ${m0(revenue)} from ${plural(trips, "trip")} but cost ${m0(costs)} to run and own, a loss of ${m0(-profit)}.`,
+      lead: fr ? `La flotte a dépensé ${m2(costs / revenue)} pour chaque dollar gagné.` : `The fleet spent ${m2(costs / revenue)} for every dollar it earned.`,
+      text: fr
+        ? `${fleetFr} rapporté ${m0(revenue)} sur ${nTrips(trips)} pour un coût de ${m0(costs)}, soit une perte de ${m0(-profit)}.`
+        : `${fleet[0].toUpperCase() + fleet.slice(1)} earned ${m0(revenue)} from ${plural(trips, "trip")} but cost ${m0(costs)} to run and own, a loss of ${m0(-profit)}.`,
     });
   }
 
   // Best and worst among the trucks that did anything.
   const working = rows.filter((r) => r.trips > 0 || r.owningCosts > 0).sort((a, b) => b.profit - a.profit);
-  const said = (r: CompareTruck) => (r.revenue > 0 ? `It earned ${m0(r.revenue)} from ${plural(r.trips, "trip")} and cost ${m0(r.tripCosts + r.owningCosts)}.` : `It earned nothing and cost ${m0(r.tripCosts + r.owningCosts)}.`);
+  const said = (r: CompareTruck) => {
+    const cost = m0(r.tripCosts + r.owningCosts);
+    if (fr) return r.revenue > 0 ? `Il a rapporté ${m0(r.revenue)} sur ${nTrips(r.trips)} et a coûté ${cost}.` : `Il n'a rien rapporté et a coûté ${cost}.`;
+    return r.revenue > 0 ? `It earned ${m0(r.revenue)} from ${plural(r.trips, "trip")} and cost ${cost}.` : `It earned nothing and cost ${cost}.`;
+  };
   if (working.length >= 2) {
     const best = working[0];
     const worst = working.at(-1)!;
@@ -74,47 +107,67 @@ export function truckWords(c: CompareReport): Line[] {
       lines.push({
         key: "best",
         tone: "pos",
-        lead: `${best.truck.fleet_no} made the most: ${m0(best.profit)}.`,
-        text: `That's ${pct(best.profit, best.revenue)}% of its revenue, from ${plural(best.trips, "trip")}.`,
+        lead: fr ? `${best.truck.fleet_no} a le plus gagné : ${m0(best.profit)}.` : `${best.truck.fleet_no} made the most: ${m0(best.profit)}.`,
+        text: fr
+          ? `Soit ${pc(s, pct(best.profit, best.revenue))} de ses recettes, sur ${nTrips(best.trips)}.`
+          : `That's ${pct(best.profit, best.revenue)}% of its revenue, from ${plural(best.trips, "trip")}.`,
       });
     }
-    lines.push(worst.profit <= -0.5
-      ? { key: "worst", tone: "bad", lead: `${worst.truck.fleet_no} lost ${m0(-worst.profit)}.`, text: said(worst) }
-      : { key: "worst", tone: "info", lead: `${worst.truck.fleet_no} made the least: ${m0(worst.profit)}.`, text: said(worst) });
+    const lost = worst.profit <= -0.5;
+    lines.push({
+      key: "worst",
+      tone: lost ? "bad" : "info",
+      lead: lost
+        ? fr ? `${worst.truck.fleet_no} a perdu ${m0(-worst.profit)}.` : `${worst.truck.fleet_no} lost ${m0(-worst.profit)}.`
+        : fr ? `${worst.truck.fleet_no} a le moins gagné : ${m0(worst.profit)}.` : `${worst.truck.fleet_no} made the least: ${m0(worst.profit)}.`,
+      text: said(worst),
+    });
   }
 
   const idle = rows.filter((r) => r.truck.is_active && r.trips === 0);
   if (idle.length) {
     const owning = sum(idle, (r) => r.owningCosts);
+    const one = idle.length === 1;
+    const list = one ? "" : `${names(idle.map((r) => r.truck.fleet_no), 4, s)}. `;
     lines.push({
       key: "idle",
       tone: owning > 0.5 ? "bad" : "info",
-      lead: `${idle.length === 1 ? `${idle[0].truck.fleet_no} had` : `${idle.length} trucks had`} no trips.`,
-      text: (idle.length > 1 ? `${names(idle.map((r) => r.truck.fleet_no), 4)}. ` : "")
-        + (owning > 0.5 ? `${idle.length === 1 ? "It" : "They"} still cost ${m0(owning)} to own.` : `Nothing was logged against ${idle.length === 1 ? "it" : "them"} either.`),
+      lead: fr
+        ? `${one ? `${idle[0].truck.fleet_no} n'a` : `${idle.length} camions n'ont`} fait aucun voyage.`
+        : `${one ? `${idle[0].truck.fleet_no} had` : `${idle.length} trucks had`} no trips.`,
+      text: list + (fr
+        ? owning > 0.5 ? `${one ? "Il a" : "Ils ont"} tout de même coûté ${m0(owning)}.` : `Rien n'a été saisi pour ${one ? "lui" : "eux"} non plus.`
+        : owning > 0.5 ? `${one ? "It" : "They"} still cost ${m0(owning)} to own.` : `Nothing was logged against ${one ? "it" : "them"} either.`),
     });
   }
 
   const timed = rows.filter((r) => r.days && r.days > 0 && r.daysOnTrip !== null).map((r) => ({ r, share: r.daysOnTrip! / r.days! }));
   if (timed.length >= 2) {
     timed.sort((a, b) => b.share - a.share);
-    const avg = sum(timed, (x) => x.share) / timed.length;
+    const avg = Math.round((sum(timed, (x) => x.share) / timed.length) * 100);
+    const at = (x: (typeof timed)[number]) => `${x.r.truck.fleet_no} (${pc(s, Math.round(x.share * 100))})`;
     lines.push({
       key: "days",
       tone: "info",
-      lead: `On average a truck had a load on ${Math.round(avg * 100)}% of days.`,
-      text: `Busiest: ${timed[0].r.truck.fleet_no} (${Math.round(timed[0].share * 100)}%). Least: ${timed.at(-1)!.r.truck.fleet_no} (${Math.round(timed.at(-1)!.share * 100)}%).`,
+      lead: fr ? `En moyenne, un camion était chargé ${pc(s, avg)} des jours.` : `On average a truck had a load on ${avg}% of days.`,
+      text: fr ? `Le plus occupé : ${at(timed[0])}. Le moins : ${at(timed.at(-1)!)}.` : `Busiest: ${at(timed[0])}. Least: ${at(timed.at(-1)!)}.`,
     });
   }
 
-  const collected = collectedLine(rows);
+  const collected = collectedLine(rows, s);
   if (collected) lines.push(collected);
   if (c.tripsWithoutTruck) {
+    const n = c.tripsWithoutTruck;
+    const one = n === 1;
     lines.push({
       key: "no-truck",
       tone: "info",
-      lead: `${plural(c.tripsWithoutTruck, "trip")} ${c.tripsWithoutTruck === 1 ? "has" : "have"} no truck assigned.`,
-      text: `${c.tripsWithoutTruck === 1 ? "It counts" : "They count"} under routes and customers, but not here.`,
+      lead: fr ? `${nTrips(n)} sans camion attribué.` : `${plural(n, "trip")} ${one ? "has" : "have"} no truck assigned.`,
+      text: fr
+        ? one ? "Il n'est pas compté dans ce rapport." : "Ils ne sont pas comptés dans ce rapport."
+        : s.print
+          ? `${one ? "It isn't" : "They aren't"} counted in this report.`
+          : `${one ? "It counts" : "They count"} under routes and customers, but not here.`,
     });
   }
   return lines;

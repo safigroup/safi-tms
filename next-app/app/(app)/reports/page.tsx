@@ -16,6 +16,7 @@ import { headline, isEmpty, plainWords } from "@/lib/reports/summary";
 import { collectionFigures, dataChecks, payState, tripRows, unitFigures, type Check, type Flag, type TripRow, type Units } from "@/lib/reports/detail";
 import { CompareBody, compareFigs, compareTitle, type CompareView } from "./compare-views";
 import { TruckReportSheet, type PrintDepth } from "./print-sheet";
+import { FleetReportSheet, hasActivity, type FleetDepth, type FleetPrint } from "./fleet-sheet";
 import type { BootstrapPayload, Breakeven, CategoryAmount, CompareReport, TruckReport } from "@/lib/types";
 import { useCompanyTimeZone } from "@/lib/components/CompanyTimeZone";
 import { CashAccountField, useCashAccountChoice } from "@/lib/components/CashAccountField";
@@ -53,6 +54,12 @@ const DEPTHS: { key: PrintDepth; label: string; title: string }[] = [
   { key: "summary", label: "Summary", title: "One page for the truck's owner: its result, where the money went, per trip, per km and per day, and its payback." },
   { key: "full", label: "Full", title: "The summary page, then every trip, every cost and what to check." },
   { key: "ledgers", label: "Full + trip ledgers", title: "The full report, then each trip's ledger on its own page." },
+];
+
+// The same for All trucks (see fleet-sheet.tsx).
+const FLEET_DEPTHS: { key: FleetDepth; label: string; title: string }[] = [
+  { key: "fleet", label: "Fleet report", title: "One landscape table with every truck, its plate and current trailer, and the fleet's total." },
+  { key: "pack", label: "Fleet pack", title: "The fleet report, then each truck's summary page. It shows every truck, so it isn't for someone who owns only some of them." },
 ];
 
 // The report's query string: the period, the period it's compared with,
@@ -96,6 +103,10 @@ export default function ReportsPage() {
   const [preparing, setPreparing] = useState(false);
   const [printLang, setPrintLang] = useState<PrintLang>("en");
   const [printDepth, setPrintDepth] = useState<PrintDepth>("full");
+  const [fleetDepth, setFleetDepth] = useState<FleetDepth>("fleet");
+  const [fleetPrinting, setFleetPrinting] = useState<FleetPrint | null>(null);
+  // How far the fleet pack has got ("3 of 8").
+  const [progress, setProgress] = useState<string | null>(null);
   // ?view= opens a side-by-side view (trucks, routes, customers) directly.
   const [view, setView] = useState<View>(() => VIEWS.find((v) => v.key === searchParams.get("view"))?.key ?? "truck");
   const [compare, setCompare] = useState<CompareReport | null>(null);
@@ -187,8 +198,8 @@ export default function ReportsPage() {
   }, [oneTruck, range?.from, range?.to]);
 
   useEffect(() => {
-    if (printing) window.print();
-  }, [printing]);
+    if (printing || fleetPrinting) window.print();
+  }, [printing, fleetPrinting]);
 
   if (!data) return <div className="panel"><Spinner /></div>;
 
@@ -218,6 +229,48 @@ export default function ReportsPage() {
       toast.error("Couldn't get the trip ledgers. Check the connection and try again.");
     } finally {
       setPreparing(false);
+    }
+  }
+
+  // Print All trucks: the fleet on screen, or the pack, which fetches the
+  // fleet again and each truck's report with it, so its pages agree.
+  async function startFleetPrint() {
+    if (!compared || !range || preparing) return;
+    if (fleetDepth === "fleet") {
+      setFleetPrinting({ compare: compared, reports: [] });
+      return;
+    }
+    setPreparing(true);
+    const get = async (url: string, what: string) => {
+      const res = await fetch(url).catch(() => null);
+      if (!res) throw new Error(`Couldn't get ${what}. Check the connection and try again.`);
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(`Couldn't get ${what}: ${body.error || res.statusText}`);
+      return body;
+    };
+    try {
+      const fleet: CompareReport = await get(`/api/reports/compare?${reportQuery({ ...range, previous: null })}`, "the fleet");
+      const trucks = fleet.trucks.filter(hasActivity);
+      const reports: TruckReport[] = [];
+      let next = 0;
+      let done = 0;
+      setProgress(`0 of ${trucks.length}`);
+      // A few at a time: each report reads the truck's whole history.
+      await Promise.all(Array.from({ length: Math.min(4, trucks.length) }, async () => {
+        while (next < trucks.length) {
+          const i = next++;
+          const { id, fleet_no } = trucks[i].truck;
+          reports[i] = await get(`/api/reports/trucks/${id}?${reportQuery(range)}`, `${fleet_no}'s report`);
+          setProgress(`${++done} of ${trucks.length}`);
+        }
+      }));
+      setFleetPrinting({ compare: fleet, reports });
+    } catch (e) {
+      // No pack rather than one with a truck missing.
+      toast.error(e instanceof Error ? e.message : "Couldn't prepare the fleet pack.");
+    } finally {
+      setPreparing(false);
+      setProgress(null);
     }
   }
 
@@ -273,6 +326,12 @@ export default function ReportsPage() {
               </>
             ) : null}
           </>
+        ) : view === "trucks" && compared ? (
+          <>
+            <button type="button" className={"chip" + (printLang === "en" ? " on" : "")} aria-pressed={printLang === "en"} onClick={() => setPrintLang("en")}>EN</button>
+            <button type="button" className={"chip" + (printLang === "fr" ? " on" : "")} aria-pressed={printLang === "fr"} onClick={() => setPrintLang("fr")}>FR</button>
+            <button type="button" className="ops-cta" disabled={preparing} onClick={startFleetPrint}>{preparing ? `Preparing${progress ? ` ${progress}` : ""}…` : "Print / PDF"}</button>
+          </>
         ) : null}
         figs={!oneTruck ? (compared ? compareFigs(view as CompareView, compared) : undefined) : shown && range ? bandFigs(shown, range) : undefined}
       >
@@ -319,6 +378,18 @@ export default function ReportsPage() {
               </div>
             </div>
           ) : null}
+          {view === "trucks" ? (
+            <div className="band-field">
+              <span className="band-label" id="rPrintFleet">Print</span>
+              <div className="band-chips" role="group" aria-labelledby="rPrintFleet">
+                {FLEET_DEPTHS.map((d) => (
+                  <button key={d.key} type="button" title={d.title} className={"chip" + (d.key === fleetDepth ? " on" : "")} aria-pressed={d.key === fleetDepth} onClick={() => setFleetDepth(d.key)}>
+                    {d.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : null}
         </div>
       </PageBand>
 
@@ -348,6 +419,7 @@ export default function ReportsPage() {
         />
       ) : null}
 
+      {fleetPrinting ? <FleetReportSheet print={fleetPrinting} lang={printLang} onDone={() => setFleetPrinting(null)} /> : null}
       {printing ? <TruckReportSheet report={printing} lang={printLang} depth={printDepth} onDone={() => setPrinting(null)} /> : null}
     </>
   );

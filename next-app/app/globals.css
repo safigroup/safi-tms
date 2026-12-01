@@ -3392,6 +3392,12 @@ table.sum-table tr.sum-total td {
     display: block !important
   }
 
+  /* Nothing else in the body, however empty, takes a page ahead of a sheet
+     that starts on a named (landscape) page. */
+  body:has(> #sheet) > :not(#sheet) {
+    display: none !important
+  }
+
   @page {
     size: A4;
     margin: 16mm
@@ -3960,6 +3966,115 @@ table.sum-table tr.sum-total td {
   font-size: 9.5px;
   font-weight: 400;
   color: #666
+}
+
+/* the fleet report: a landscape page ahead of the trucks' own */
+#sheet .fl-figs {
+  grid-template-columns: repeat(5, 1fr)
+}
+
+#sheet .fl-cols {
+  display: grid;
+  grid-template-columns: 1.55fr 1fr;
+  gap: 28px;
+  align-items: start
+}
+
+#sheet .fl-table {
+  margin-top: 12px
+}
+
+/* one line a truck, so a usual fleet fits one page */
+#sheet .fl .ih {
+  padding-bottom: 8px
+}
+
+#sheet .fl .co p,
+#sheet .fl .im {
+  line-height: 1.4
+}
+
+#sheet .fl .rp-figs {
+  padding: 8px 0
+}
+
+#sheet .fl .rp-block {
+  margin-top: 10px
+}
+
+#sheet .fl .rp-short {
+  gap: 3px
+}
+
+#sheet .fl .rp-title {
+  font-size: 15px;
+  padding-bottom: 3px
+}
+
+#sheet .fl .rp-table th {
+  padding: 4px
+}
+
+#sheet .fl .rp-table td {
+  padding: 3px 4px
+}
+
+#sheet .fl .rp-table td.num .sub,
+#sheet .fl .rp-table td.nowrap .sub {
+  display: inline-block;
+  min-width: 26px;
+  margin: 0 0 0 5px;
+  white-space: nowrap
+}
+
+#sheet .fl-bars {
+  display: grid;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  list-style: none
+}
+
+#sheet .fl-bars li {
+  display: grid;
+  grid-template-columns: minmax(52px, auto) 1fr 64px;
+  gap: 8px;
+  align-items: center;
+  font-size: 10.5px;
+  break-inside: avoid
+}
+
+#sheet .fl-bars li.gap {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed #999
+}
+
+#sheet .fl-name {
+  font-weight: 600;
+  white-space: nowrap
+}
+
+#sheet .fl-track {
+  height: 8px;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact
+}
+
+#sheet .fl-track i {
+  display: block;
+  height: 100%;
+  background: #141E19
+}
+
+#sheet .fl-track i.loss {
+  background: #B23A26
+}
+
+#sheet .fl-v {
+  text-align: right;
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums
 }
 
 #sheet .rp-empty {

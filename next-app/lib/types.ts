@@ -492,7 +492,7 @@ export type TripSpan = { load: string; days: number | null; running: boolean };
 export type CompareMoney = { trips: number; revenue: number; tripCosts: number; invoiced: number; collected: number; overdue: number };
 
 export type CompareTruck = CompareMoney & {
-  truck: Pick<Truck, "id" | "fleet_no" | "horse_reg" | "is_active">;
+  truck: Pick<Truck, "id" | "fleet_no" | "horse_reg" | "trailer_reg" | "is_active">;
   owningCosts: number;
   // Revenue less trip costs less owning costs.
   profit: number;
@@ -504,6 +504,11 @@ export type CompareTruck = CompareMoney & {
   // day; null when it has no first day yet.
   daysOnTrip: number | null;
   days: number | null;
+  // Trips that make the figures incomplete: no costs logged, no revenue
+  // entered, still on the road. The printed fleet report says so.
+  noCosts: number;
+  noRevenue: number;
+  running: number;
 };
 
 export type CompareRoute = CompareMoney & {

@@ -897,20 +897,19 @@ function CaptureField({
 
 // Money allocated to the trip set against everything it has spent, whoever
 // paid -- the on-screen twin of the printed ledger's balance statement.
-// What's happened to the money allocated to the trip: how much went out,
-// how much was paid from it (driver-float costs), and what's still to be
-// accounted for. Costs paid by the office, an agent or card come from an
-// account, not from these funds, so they're left out (see lib/tripStatement).
+// The money allocated to the trip against everything the trip has cost so
+// far, whoever paid it (see lib/tripStatement): what's left, or how far the
+// trip has gone beyond its funds.
 function FundsSummary({ allocations, costs }: { allocations: TripAllocation[]; costs: TripCost[] }) {
   const s = buildTripStatement(allocations, costs);
   const over = s.balance < 0;
   return (
     <div className="d-sec">
       <div className="d-figs" style={{ marginTop: 0 }}>
-        <div><div className="k">Allocated</div><div className="v">{m2(s.allocated)}</div></div>
-        <div><div className="k">Spent from it</div><div className="v">{m2(s.spent)}</div></div>
+        <div><div className="k">Funds allocated</div><div className="v">{m2(s.allocated)}</div></div>
+        <div><div className="k">Trip costs</div><div className="v">{m2(s.spent)}</div></div>
         <div>
-          <div className="k">{over ? "Overspent" : "Still to account for"}</div>
+          <div className="k">{over ? "Over the funds by" : "Left from the funds"}</div>
           <div className={"v" + (over ? " neg" : "")}>{m2(Math.abs(s.balance))}</div>
         </div>
       </div>
@@ -923,20 +922,21 @@ function FundsSummary({ allocations, costs }: { allocations: TripAllocation[]; c
             />
           </span>
           <div className="budget-foot">
-            <span>{Math.round((s.spent / s.allocated) * 100)}% of the allocated funds spent</span>
+            <span>{Math.round((s.spent / s.allocated) * 100)}% of the funds used</span>
             <span>{m2(s.spent)} of {m2(s.allocated)}</span>
           </div>
         </div>
       ) : null}
       <div className="d-hint" style={{ marginTop: 8 }}>
-        Spent from it counts the costs marked <i>driver float</i>. Costs paid by the office, an agent or card come from an account, not from these funds.
+        Every cost on the trip counts against its funds, whoever paid it.
       </div>
     </div>
   );
 }
 
-// Money given to the trip (cash to the driver, a trip advance). It leaves
-// the chosen cashbook account; the driver-float costs are then paid from it.
+// Money made available for the trip: an advance to the driver, an agent or
+// staff. It leaves the chosen cashbook account, and the trip's costs are
+// counted against it.
 function AllocateFundsForm({
   tripId,
   curOpts,
@@ -986,7 +986,7 @@ function AllocateFundsForm({
     <form className="panel-body" onSubmit={handleSubmit}>
       {error ? <div className="note bad">{error}</div> : null}
       <div className="d-hint" style={{ marginBottom: 12 }}>
-        Money given to the trip, such as cash to the driver or a trip advance. Costs marked <i>driver float</i> are paid from it.
+        Money made available for this trip, such as an advance to the driver, an agent or staff. Every cost on the trip counts against it.
       </div>
       <div className="row">
         <div className="field">
@@ -1007,7 +1007,7 @@ function AllocateFundsForm({
       <div className="row">
         <div className="field">
           <label htmlFor="alDesc">Description</label>
-          <input id="alDesc" type="text" placeholder="e.g. Cash to driver" value={description} onChange={(e) => setDescription(e.target.value)} />
+          <input id="alDesc" type="text" placeholder="e.g. Trip advance, collected by the agent" value={description} onChange={(e) => setDescription(e.target.value)} />
         </div>
         <div className="field">
           <label htmlFor="alRef">Reference</label>

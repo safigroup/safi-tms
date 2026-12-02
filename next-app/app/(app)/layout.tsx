@@ -4,6 +4,7 @@ import { CompanyTimeZoneProvider } from "@/lib/components/CompanyTimeZone";
 import { CompanyProvider } from "@/lib/components/Company";
 import { COMPANY_FIELDS, type CompanyDetails } from "@/lib/company";
 import { Nav } from "@/lib/components/Nav";
+import { BootstrapProvider } from "@/lib/components/Bootstrap";
 import { OrganizationsPicker } from "@/lib/components/OrganizationsPicker";
 import { signOut } from "./actions";
 
@@ -57,8 +58,10 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
       <div className="wrap">
         <CompanyTimeZoneProvider timeZone={ctx.timeZone}>
           <CompanyProvider company={company}>
-            <Nav orgTitle={orgTitle} orgId={ctx.orgId} email={ctx.email} role={ctx.role} isPlatformAdmin={ctx.isPlatformAdmin} signOutAction={signOut} />
-            {children}
+            <BootstrapProvider key={ctx.orgId}>
+              <Nav orgTitle={orgTitle} orgId={ctx.orgId} email={ctx.email} role={ctx.role} isPlatformAdmin={ctx.isPlatformAdmin} signOutAction={signOut} />
+              {children}
+            </BootstrapProvider>
           </CompanyProvider>
         </CompanyTimeZoneProvider>
       </div>

@@ -1,5 +1,6 @@
 "use client";
 
+import { bootstrapProblem, useBootstrap } from "@/lib/components/Bootstrap";
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -50,7 +51,11 @@ const CAN_OVERRIDE_RECORDS = ["owner", "admin"];
 export default function DocketPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const [data, setData] = useState<BootstrapPayload | null>(null);
+  // The company's data, shared with every page (lib/components/Bootstrap.tsx).
+  const boot = useBootstrap();
+  const { data } = boot;
+  const loadBootstrap = async () => { await boot.refresh(); };
+  // This trip's costs and documents couldn't be read.
   const [loadError, setLoadError] = useState<string | null>(null);
   const [tripId, setTripId] = useState<string | null>(null);
   const [costs, setCosts] = useState<TripCost[]>([]);
@@ -81,43 +86,30 @@ export default function DocketPage() {
     if (printJob) window.print();
   }, [printJob]);
 
+  // Defaults to French for a DRC customer (country "CD") -- still just
+  // a default, overridable with the EN/FR toggle before printing. Reset
+  // when the trip changes, not each time the data is refreshed.
+  const tripRow = data?.board.find((t) => t.trip_id === tripId);
+  const tripCountry = data?.customers.find((c) => c.id === tripRow?.customer_id)?.country;
   useEffect(() => {
-    // Defaults to French for a DRC customer (country "CD") -- still just
-    // a default, overridable with the EN/FR toggle before printing.
-    const tripRow = data?.board.find((t) => t.trip_id === tripId);
-    const country = data?.customers.find((c) => c.id === tripRow?.customer_id)?.country;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- resetting the print-language default when the selected trip changes
-    setPrintLang(country === "CD" ? "fr" : "en");
-  }, [tripId, data]);
+    setPrintLang(tripCountry === "CD" ? "fr" : "en");
+  }, [tripId, tripCountry]);
 
-  async function loadBootstrap() {
-    const res = await fetch("/api/bootstrap");
-    if (res.status === 401) {
-      router.push("/login");
-      return;
-    }
-    if (!res.ok) {
-      setLoadError("Couldn't load — try refreshing.");
-      return;
-    }
-    const payload: BootstrapPayload = await res.json();
-    setData(payload);
-    setLoadError(payload.fetchErrors.length ? `Couldn't load ${payload.fetchErrors.join(", ")}.` : null);
-    const open = payload.board.filter((t) => !["closed", "cancelled" as string].includes(t.status));
-    // Re-reads the ?trip= URL param every time this runs, not just on
-    // mount -- the dropdown below only ever sets local state, never the
-    // URL, so if this always preferred the URL param it would snap back
-    // to whatever trip the page first loaded on every refetch after
-    // saving (every save/cancel/import handler calls this to refresh the
-    // board). Keeping the currently-selected trip when it's still in the
-    // open list is what lets a manually-picked trip stick.
+  // The trip shown: the one picked while it's still open, else the one in
+  // the link (?trip=), else the newest open trip. Checked again whenever
+  // the data changes, so a trip closed elsewhere gives way to another.
+  useEffect(() => {
+    if (!data) return;
+    const open = data.board.filter((t) => !["closed", "cancelled" as string].includes(t.status));
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- following the shared data as it changes
     setTripId((cur) => {
       if (cur && open.some((t) => t.trip_id === cur)) return cur;
       const wanted = searchParams.get("trip");
       if (wanted && open.some((t) => t.trip_id === wanted)) return wanted;
       return open.length ? open[0].trip_id : null;
     });
-  }
+  }, [data, searchParams]);
 
   async function loadDetail(id: string) {
     const res = await fetch(`/api/trips/${id}/detail`);
@@ -132,11 +124,6 @@ export default function DocketPage() {
     setSelectedCostIds(new Set());
   }
 
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- standard fetch-on-mount
-    loadBootstrap();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentionally mount-once; loadBootstrap is recreated every render, adding it here would refetch on every render too
-  }, []);
 
   useEffect(() => {
     if (!tripId) return;
@@ -320,7 +307,7 @@ export default function DocketPage() {
 
   return (
     <>
-      {loadError ? <div className="note bad">{loadError}</div> : null}
+      {bootstrapProblem(boot) || loadError ? <div className="note bad">{bootstrapProblem(boot) || loadError}</div> : null}
       <section className="ops-band" aria-label="Cost docket">
         <div className="ops-band-top">
           <div className="band-select-wrap">

@@ -1,8 +1,9 @@
 "use client";
 
+import { bootstrapProblem, useBootstrap } from "@/lib/components/Bootstrap";
 import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { m0, m2, num, lab, today } from "@/lib/format";
 import { LoadingRows, PageLoading, Refreshing } from "@/lib/components/Loading";
@@ -77,16 +78,17 @@ function reportQuery(r: ReportRange, ledgers = false) {
 }
 
 export default function ReportsPage() {
-  const router = useRouter();
   // "This month" and the like are the company's calendar, the one trip
   // dates are entered in -- not UTC, and not the viewer's own clock.
   const timeZone = useCompanyTimeZone();
   // ?truck=&from=&to= open one truck's report for a period (the Overview's
   // profit-per-truck rows link here).
   const searchParams = useSearchParams();
-  const [data, setData] = useState<BootstrapPayload | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [day, setDay] = useState("");
+  // The company's data, shared with every page (lib/components/Bootstrap.tsx).
+  const boot = useBootstrap();
+  const { data } = boot;
+  const loadError = bootstrapProblem(boot);
+  const day = data ? today(timeZone) : "";
   const [truckId, setTruckId] = useState<string | null>(() => searchParams.get("truck"));
   const [from, setFrom] = useState(() => validDate(searchParams.get("from")));
   const [to, setTo] = useState(() => validDate(searchParams.get("to")));
@@ -118,25 +120,12 @@ export default function ReportsPage() {
   const requests = useRef(0);
   const compareRequests = useRef(0);
 
-  async function load() {
-    const res = await fetch("/api/bootstrap");
-    if (res.status === 401) {
-      router.push("/login");
-      return;
-    }
-    if (!res.ok) {
-      setLoadError("Couldn't load — try refreshing.");
-      return;
-    }
-    const payload: BootstrapPayload = await res.json();
-    setData(payload);
-    setDay(today(timeZone));
-    setLoadError(payload.fetchErrors.length ? `Couldn't load ${payload.fetchErrors.join(", ")}.` : null);
-    // A truck from the link is kept only if it's one of this org's.
-    if (payload.trucks.length) {
-      setTruckId((cur) => (cur && payload.trucks.some((t) => t.id === cur) ? cur : payload.trucks[0].id));
-    }
-  }
+  // A truck from the link is kept only if it's one of this org's; else the first.
+  useEffect(() => {
+    if (!data?.trucks.length) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- a default once the trucks are in
+    setTruckId((cur) => (cur && data.trucks.some((t) => t.id === cur) ? cur : data.trucks[0].id));
+  }, [data]);
 
   const range = day ? resolveRange(rangeKey, day, { from, to }) : null;
 
@@ -177,11 +166,6 @@ export default function ReportsPage() {
     setCompare(await res.json());
   }
 
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- standard fetch-on-mount
-    load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentionally mount-once; load is recreated every render, adding it here would refetch on every render too
-  }, []);
 
   const oneTruck = view === "truck";
   useEffect(() => {

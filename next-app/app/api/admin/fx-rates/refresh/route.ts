@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { allRows } from "@/lib/reports/rows";
 import { getAuthedOrgContext } from "@/lib/auth/getAuthedOrgContext";
 import { CAN_EDIT_COMMERCIAL } from "@/lib/auth/permissions";
 import { today } from "@/lib/format";
@@ -23,14 +24,12 @@ export async function POST() {
     return NextResponse.json({ error: "not permitted" }, { status: 403 });
   }
 
-  const { data, error } = await ctx.admin
-    .from("fx_rates")
-    .select("currency, effective_on")
-    .eq("org_id", ctx.orgId)
-    .neq("currency", "USD")
-    .order("effective_on", { ascending: false });
+  // Every rate on file, page by page, so no currency is left out.
+  const { rows: data, error } = await allRows<{ currency: string; effective_on: string }>((lo, hi) =>
+    ctx.admin.from("fx_rates").select("currency, effective_on").eq("org_id", ctx.orgId).neq("currency", "USD").order("effective_on", { ascending: false }).order("id").range(lo, hi),
+  );
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 400 });
+    return NextResponse.json({ error }, { status: 400 });
   }
 
   const todayIso = today(ctx.timeZone);

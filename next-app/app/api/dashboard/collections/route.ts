@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { allRows } from "@/lib/reports/rows";
 import { getAuthedOrgContext } from "@/lib/auth/getAuthedOrgContext";
 import { CAN_SEE_FINANCE_OVERVIEW } from "@/lib/auth/permissions";
 
@@ -43,13 +44,12 @@ export async function GET(request: Request) {
     if (!data || data.length < PAGE) break;
   }
 
-  const { data: rates, error: ratesError } = await ctx.admin
-    .from("fx_rates")
-    .select("currency, rate_to_usd, effective_on")
-    .eq("org_id", ctx.orgId)
-    .order("effective_on", { ascending: false });
+  // Every rate on file, newest first, not the first 1,000.
+  const { rows: rates, error: ratesError } = await allRows<{ currency: string; rate_to_usd: number; effective_on: string }>((lo, hi) =>
+    ctx.admin.from("fx_rates").select("currency, rate_to_usd, effective_on").eq("org_id", ctx.orgId).order("effective_on", { ascending: false }).order("id").range(lo, hi),
+  );
   if (ratesError) {
-    return NextResponse.json({ error: ratesError.message }, { status: 400 });
+    return NextResponse.json({ error: ratesError }, { status: 400 });
   }
   const rateOn = (currency: string, day: string) => {
     if (currency === "USD") return 1;

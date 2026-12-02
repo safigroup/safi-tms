@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getAuthedOrgContext } from "@/lib/auth/getAuthedOrgContext";
 import { resolveMilestonesDue, type Milestone } from "@/lib/billing/paymentSchedule";
+import { allRows, chunks } from "@/lib/reports/rows";
 
 // Mirrors the old app's refreshAll() (index.html): the same 9-query
 // fan-out, run server-side and org-scoped instead of client-side under
@@ -16,32 +17,50 @@ export async function GET() {
 
   const { admin, orgId } = ctx;
 
+  // Every row of each list, a page at a time: the API returns at most 1,000
+  // rows a request, and a company's trips, invoices and exchange rates all
+  // grow past that. Each list is ordered by something unique (the tie-
+  // breaker after its own order) so no row is skipped or repeated between
+  // pages; the lists are read side by side.
+  const list = <T,>(table: string, columns: string, order: [string, { ascending?: boolean; nullsFirst?: boolean }?][]) =>
+    allRows<T>((lo, hi) => {
+      let q = admin.from(table).select(columns).eq("org_id", orgId);
+      for (const [column, opts] of order) q = q.order(column, opts ?? {});
+      return q.range(lo, hi) as unknown as PromiseLike<{ data: T[] | null; error: { message: string } | null }>;
+    });
+  type Row = Record<string, unknown>;
   const [board, billable, ar, fx, customers, routes, trucks, drivers, rateCards, routeBorderPaths, routeCostTemplates, milestones, nonCancelledInvoices] =
     await Promise.all([
-      admin.from("trip_board").select("*").eq("org_id", orgId).order("actual_load_date", { ascending: false, nullsFirst: true }),
-      admin.from("billable").select("*").eq("org_id", orgId).order("trip_no", { ascending: false }),
-      admin.from("invoice_ar").select("*").eq("org_id", orgId).order("issued_on", { ascending: false }),
-      admin.from("fx_rates").select("*").eq("org_id", orgId).order("effective_on", { ascending: false }),
-      admin.from("customers").select("*").eq("org_id", orgId).order("name"),
-      admin.from("routes").select("*").eq("org_id", orgId).order("name"),
-      admin.from("trucks").select("*").eq("org_id", orgId).order("fleet_no"),
-      admin.from("drivers").select("*").eq("org_id", orgId).order("full_name"),
-      admin.from("rate_cards").select("*").eq("org_id", orgId).order("valid_from", { ascending: false }),
-      admin.from("route_border_paths").select("*").eq("org_id", orgId).order("label"),
-      admin.from("route_cost_templates").select("id, route_id, category, amount, currency, basis").eq("org_id", orgId),
-      admin.from("payment_milestones").select("seq, customer_id, label, pct, requires_pod").eq("org_id", orgId),
+      list<Row>("trip_board", "*", [["actual_load_date", { ascending: false, nullsFirst: true }], ["trip_id"]]),
+      list<Row>("billable", "*", [["trip_no", { ascending: false }], ["trip_id"]]),
+      list<Row>("invoice_ar", "*", [["issued_on", { ascending: false }], ["id"]]),
+      list<Row>("fx_rates", "*", [["effective_on", { ascending: false }], ["id"]]),
+      list<Row>("customers", "*", [["name"], ["id"]]),
+      list<Row>("routes", "*", [["name"], ["id"]]),
+      list<Row>("trucks", "*", [["fleet_no"], ["id"]]),
+      list<Row>("drivers", "*", [["full_name"], ["id"]]),
+      list<Row>("rate_cards", "*", [["valid_from", { ascending: false }], ["id"]]),
+      list<Row>("route_border_paths", "*", [["label"], ["id"]]),
+      list<Row>("route_cost_templates", "id, route_id, category, amount, currency, basis", [["id"]]),
+      list<Milestone>("payment_milestones", "seq, customer_id, label, pct, requires_pod", [["id"]]),
       // invoices has no trip_id of its own -- that lives on invoice_lines,
       // which has no status of its own -- so this is resolved in two steps
       // (the org-scoped, non-cancelled invoice ids, then their lines),
       // mirroring the verify-parent-then-fetch-children pattern already
       // used in app/api/invoices/[id]/route.ts.
-      admin.from("invoices").select("id").eq("org_id", orgId).neq("status", "cancelled"),
+      allRows<{ id: string }>((lo, hi) => admin.from("invoices").select("id").eq("org_id", orgId).neq("status", "cancelled").order("id").range(lo, hi)),
     ]);
 
-  const nonCancelledInvoiceIds = (nonCancelledInvoices.data ?? []).map((i) => i.id);
-  const invoicedLines = nonCancelledInvoiceIds.length
-    ? await admin.from("invoice_lines").select("trip_id, line_total").in("invoice_id", nonCancelledInvoiceIds)
-    : { data: [] as { trip_id: string; line_total: number }[], error: null };
+  // Their lines, a hundred invoices at a time so the filter never outgrows
+  // a request.
+  const lineBatches = await Promise.all(
+    chunks(nonCancelledInvoices.rows.map((i) => i.id)).map((ids) =>
+      allRows<{ id: string; trip_id: string; line_total: number }>((lo, hi) =>
+        admin.from("invoice_lines").select("id, trip_id, line_total").in("invoice_id", ids).order("id").range(lo, hi),
+      ),
+    ),
+  );
+  const invoicedLines = { rows: lineBatches.flatMap((b) => b.rows), error: lineBatches.find((b) => b.error)?.error ?? null };
 
   const sources = { board, billable, ar, fx, customers, routes, trucks, drivers, rateCards, routeBorderPaths, routeCostTemplates, milestones, invoicedTotals: nonCancelledInvoices, invoicedLines };
   const fetchErrors = Object.entries(sources)
@@ -49,12 +68,12 @@ export async function GET() {
     .map(([name]) => name);
 
   const alreadyInvoicedByTrip = new Map<string, number>();
-  for (const l of invoicedLines.data ?? []) {
+  for (const l of invoicedLines.rows) {
     alreadyInvoicedByTrip.set(l.trip_id, (alreadyInvoicedByTrip.get(l.trip_id) ?? 0) + Number(l.line_total));
   }
 
-  const allMilestones: Milestone[] = milestones.data ?? [];
-  const billableWithMilestones = (billable.data ?? [])
+  const allMilestones: Milestone[] = milestones.rows;
+  const billableWithMilestones = (billable.rows as { trip_id: string; customer_id: string; status: string; pod_in_hand: boolean; revenue_usd: number }[])
     .map((t) => ({
       ...t,
       milestones_due: resolveMilestonesDue(
@@ -69,16 +88,16 @@ export async function GET() {
     fetchErrors,
     role: ctx.role,
     userId: ctx.userId,
-    board: board.data ?? [],
+    board: board.rows,
     billable: billableWithMilestones,
-    ar: ar.data ?? [],
-    fx: fx.data ?? [],
-    customers: customers.data ?? [],
-    routes: routes.data ?? [],
-    trucks: trucks.data ?? [],
-    drivers: drivers.data ?? [],
-    rateCards: rateCards.data ?? [],
-    routeBorderPaths: routeBorderPaths.data ?? [],
-    routeCostTemplates: routeCostTemplates.data ?? [],
+    ar: ar.rows,
+    fx: fx.rows,
+    customers: customers.rows,
+    routes: routes.rows,
+    trucks: trucks.rows,
+    drivers: drivers.rows,
+    rateCards: rateCards.rows,
+    routeBorderPaths: routeBorderPaths.rows,
+    routeCostTemplates: routeCostTemplates.rows,
   });
 }

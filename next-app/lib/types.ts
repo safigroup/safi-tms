@@ -514,6 +514,9 @@ export type CompareTruck = CompareMoney & {
 export type CompareRoute = CompareMoney & {
   id: string;
   name: string;
+  // The route's two ends, for "From" and "To".
+  origin: string | null;
+  destination: string | null;
   km: number | null;
   targetDays: number | null;
   trucks: number;

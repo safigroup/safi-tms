@@ -132,12 +132,22 @@ Trailers move between trucks, so each trip records its own (`trips.trailer_reg`,
 - **Full** (the default): that page, then every trip (From → To, customer, the trailer that went, days, km, earned, costs, left, paid) with totals, every cost by type, owning costs by type with depreciation on one line, and the checks naming their trips.
 - **Full + trip ledgers**: each trip's ledger after that, from its own page (`TripLedgerBody` with `slim`, one header line instead of the letterhead). The ledgers are fetched only when printing, so choosing it doesn't reload the page.
 
-**All trucks** prints too (`app/(app)/reports/fleet-sheet.tsx`):
+**All trucks**, **Routes** and **Customers** print too, each on A4 landscape (`app/(app)/reports/compare-sheet.tsx`), under the screen's own sentences (`truckWords`, `routeWords`, `customerWords`, in English or French). Routes gives each route's two ends their own columns. All trucks offers two depths:
 
 - **Fleet report**: A4 landscape, every truck with its plate and current trailer, trips, km, earned, costs, profit, days with a load, collected and overdue, and the fleet's total, under the same sentences (`truckWords`), cautions and a profit bar for each truck (the best six and last four of a fleet over ten).
 - **Fleet pack**: that, then each truck's summary page, the very same `SummaryPage` its own report prints. It fetches the fleet again along with every truck's report (four at a time) so its pages agree; if one can't be fetched nothing prints, rather than a pack with a truck missing. Trucks with nothing in the period have no page, and the fleet page names them. It shows every truck, so it isn't for someone who owns only some.
 
 The pack mixes landscape and portrait with CSS named pages, one per truck so each footer names its own. In print everything in the body but `#sheet` is hidden: anything left, however empty, would take a portrait page of its own ahead of the landscape one.
+
+### Excel
+
+**Excel** on any tab of Reports downloads the period as a workbook (`GET /api/reports/export`, `lib/reports/workbook.ts`), English or French with the EN/FR choice:
+
+- **Trucks**, **Routes** and **Customers**: the side-by-side figures, from the same code as the screen (`loadCompare` in `lib/reports/compare.ts`, which `GET /api/reports/compare` also uses). Profit, left over, not invoiced and unpaid are formulas on each row, and the total row sums the column, so a figure corrected in the sheet carries through.
+- **Trips**: every trip loaded in the period, with its truck, trailer, driver, customer, route ends, km, days, earned, costs, invoiced, collected and overdue.
+- **Truck costs**: every truck cost in the period, buying the truck and book entries marked rather than left out.
+
+From the One truck tab it's the same workbook for that truck alone. The file has no cached results for its formulas, so Excel, Numbers and Google Sheets work them out on opening; a quick preview (in mail or a file browser) can show those cells empty.
 
 The sentences and checks are the screen's own (`plainWords`, `dataChecks`), which take a language; change a rule once and both follow. Whole dollars on the first page, cents in the detail, losses in parentheses. Page 1 shows the three largest costs of each kind and folds the rest into one line; the detail lists them all. Dates print as people write them (`printDate`, `printSpan`, `printMonth` in `lib/print/translations.ts`). The footer (company, truck, period, "Page 2 of 5") uses `@page` margin boxes, which Chrome and Edge print; other browsers leave it off.
 

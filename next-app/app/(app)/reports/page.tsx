@@ -16,7 +16,7 @@ import { headline, isEmpty, plainWords } from "@/lib/reports/summary";
 import { collectionFigures, dataChecks, payState, tripRows, unitFigures, type Check, type Flag, type TripRow, type Units } from "@/lib/reports/detail";
 import { CompareBody, compareFigs, compareTitle, type CompareView } from "./compare-views";
 import { TruckReportSheet, type PrintDepth } from "./print-sheet";
-import { FleetReportSheet, hasActivity, type FleetDepth, type FleetPrint } from "./fleet-sheet";
+import { CompareReportSheet, hasActivity, type FleetDepth, type FleetPrint } from "./compare-sheet";
 import type { BootstrapPayload, Breakeven, CategoryAmount, CompareReport, TruckReport } from "@/lib/types";
 import { useCompanyTimeZone } from "@/lib/components/CompanyTimeZone";
 import { CashAccountField, useCashAccountChoice } from "@/lib/components/CashAccountField";
@@ -104,7 +104,8 @@ export default function ReportsPage() {
   const [printLang, setPrintLang] = useState<PrintLang>("en");
   const [printDepth, setPrintDepth] = useState<PrintDepth>("full");
   const [fleetDepth, setFleetDepth] = useState<FleetDepth>("fleet");
-  const [fleetPrinting, setFleetPrinting] = useState<FleetPrint | null>(null);
+  // All trucks, Routes or Customers being printed.
+  const [comparePrinting, setComparePrinting] = useState<{ view: CompareView; print: FleetPrint } | null>(null);
   // How far the fleet pack has got ("3 of 8").
   const [progress, setProgress] = useState<string | null>(null);
   // ?view= opens a side-by-side view (trucks, routes, customers) directly.
@@ -198,8 +199,8 @@ export default function ReportsPage() {
   }, [oneTruck, range?.from, range?.to]);
 
   useEffect(() => {
-    if (printing || fleetPrinting) window.print();
-  }, [printing, fleetPrinting]);
+    if (printing || comparePrinting) window.print();
+  }, [printing, comparePrinting]);
 
   if (!data) return <div className="panel"><Spinner /></div>;
 
@@ -210,6 +211,10 @@ export default function ReportsPage() {
   const preset = RANGES.find((r) => r.key === rangeKey);
   const periodLabel = range ? [preset && !["all", "custom"].includes(preset.key) ? preset.label : null, range.label].filter(Boolean).join(" · ") : undefined;
   const compared = !oneTruck && compare && range && !loadingCompare ? compare : null;
+  // The period as an Excel workbook: everything, or one truck's.
+  const excelHref = range && !(range.from && range.to && range.from > range.to)
+    ? `/api/reports/export?${new URLSearchParams({ ...(oneTruck && truckId ? { truck: truckId } : {}), ...(range.from ? { from: range.from } : {}), ...(range.to ? { to: range.to } : {}), lang: printLang })}`
+    : null;
 
   // Print what's on screen; with trip ledgers, fetch the same report with
   // each trip's costs first.
@@ -232,12 +237,13 @@ export default function ReportsPage() {
     }
   }
 
-  // Print All trucks: the fleet on screen, or the pack, which fetches the
-  // fleet again and each truck's report with it, so its pages agree.
-  async function startFleetPrint() {
-    if (!compared || !range || preparing) return;
-    if (fleetDepth === "fleet") {
-      setFleetPrinting({ compare: compared, reports: [] });
+  // Print a side-by-side view as it is on screen; the fleet pack fetches
+  // the fleet again and each truck's report with it, so its pages agree.
+  async function startComparePrint() {
+    if (!compared || !range || preparing || oneTruck) return;
+    const shown = view as CompareView;
+    if (shown !== "trucks" || fleetDepth === "fleet") {
+      setComparePrinting({ view: shown, print: { compare: compared, reports: [] } });
       return;
     }
     setPreparing(true);
@@ -264,7 +270,7 @@ export default function ReportsPage() {
           setProgress(`${++done} of ${trucks.length}`);
         }
       }));
-      setFleetPrinting({ compare: fleet, reports });
+      setComparePrinting({ view: "trucks", print: { compare: fleet, reports } });
     } catch (e) {
       // No pack rather than one with a truck missing.
       toast.error(e instanceof Error ? e.message : "Couldn't prepare the fleet pack.");
@@ -322,15 +328,17 @@ export default function ReportsPage() {
               <>
                 <button type="button" className={"chip" + (printLang === "en" ? " on" : "")} aria-pressed={printLang === "en"} onClick={() => setPrintLang("en")}>EN</button>
                 <button type="button" className={"chip" + (printLang === "fr" ? " on" : "")} aria-pressed={printLang === "fr"} onClick={() => setPrintLang("fr")}>FR</button>
+                {excelHref ? <a className="act" href={excelHref} download title="This truck's trips and costs for the period, as an Excel workbook.">Excel</a> : null}
                 <button type="button" className="ops-cta" disabled={preparing} onClick={startPrint}>{preparing ? "Preparing…" : "Print / PDF"}</button>
               </>
             ) : null}
           </>
-        ) : view === "trucks" && compared ? (
+        ) : !oneTruck && compared ? (
           <>
             <button type="button" className={"chip" + (printLang === "en" ? " on" : "")} aria-pressed={printLang === "en"} onClick={() => setPrintLang("en")}>EN</button>
             <button type="button" className={"chip" + (printLang === "fr" ? " on" : "")} aria-pressed={printLang === "fr"} onClick={() => setPrintLang("fr")}>FR</button>
-            <button type="button" className="ops-cta" disabled={preparing} onClick={startFleetPrint}>{preparing ? `Preparing${progress ? ` ${progress}` : ""}…` : "Print / PDF"}</button>
+            {excelHref ? <a className="act" href={excelHref} download title="Every truck, route, customer, trip and truck cost for the period, as an Excel workbook.">Excel</a> : null}
+            <button type="button" className="ops-cta" disabled={preparing} onClick={startComparePrint}>{preparing ? `Preparing${progress ? ` ${progress}` : ""}…` : "Print / PDF"}</button>
           </>
         ) : null}
         figs={!oneTruck ? (compared ? compareFigs(view as CompareView, compared) : undefined) : shown && range ? bandFigs(shown, range) : undefined}
@@ -419,7 +427,7 @@ export default function ReportsPage() {
         />
       ) : null}
 
-      {fleetPrinting ? <FleetReportSheet print={fleetPrinting} lang={printLang} onDone={() => setFleetPrinting(null)} /> : null}
+      {comparePrinting ? <CompareReportSheet view={comparePrinting.view} print={comparePrinting.print} lang={printLang} onDone={() => setComparePrinting(null)} /> : null}
       {printing ? <TruckReportSheet report={printing} lang={printLang} depth={printDepth} onDone={() => setPrinting(null)} /> : null}
     </>
   );

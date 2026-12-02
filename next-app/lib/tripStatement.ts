@@ -13,24 +13,15 @@ export type TripStatement = {
 
 const cents = (n: number) => Math.round(n * 100) / 100;
 
-// Who paid, for the costs that go through a cashbook account instead of the
-// trip's funds. The same three the Cashbook accepts (cash_link_guard): any
-// other cost -- driver float, or nothing said -- was paid out of the money
-// allocated to the trip, which already left an account when it was allocated.
-const PAID_FROM_AN_ACCOUNT = new Set(["office", "agent", "card"]);
-export const paidFromTripFunds = (c: Pick<TripCost, "paid_by">) => !PAID_FROM_AN_ACCOUNT.has(c.paid_by ?? "");
-
-// A trip's funds statement: money allocated to it (cash to the driver, a
-// trip advance) as debits, and the costs paid out of that money as credits,
-// in date order with a running balance -- positive is still to be
-// accounted for, negative is spent beyond what was allocated. Costs paid by
-// the office, an agent or card aren't drawn from the allocation, so they're
-// left out here (they're in the trip's cost list and its margin). Shared by
-// the Docket and the printed trip ledger so the two can never disagree.
-// Allocations sort ahead of costs on the same day, so a day's funding is in
-// place before that day's spending draws on it.
-export function buildTripStatement(allocations: TripAllocation[], allCosts: TripCost[]): TripStatement {
-  const costs = allCosts.filter(paidFromTripFunds);
+// A trip's funds statement: money allocated to the trip (an advance to the
+// driver, an agent or staff, or a trip budget) as debits, and every cost on
+// the trip as a credit, whoever paid it -- an advance is the trip's money,
+// so everything spent on the trip draws on it. In date order with a running
+// balance: positive is left from the funds, negative is spent beyond them.
+// Shared by the Docket and the printed trip ledger so the two can never
+// disagree. Allocations sort ahead of costs on the same day, so a day's
+// funding is in place before that day's spending draws on it.
+export function buildTripStatement(allocations: TripAllocation[], costs: TripCost[]): TripStatement {
   const entries = [
     ...allocations.map((a) => ({ kind: "allocation" as const, date: a.allocated_on, amount: Number(a.amount_usd), allocation: a })),
     ...costs.map((c) => ({ kind: "cost" as const, date: c.incurred_on, amount: Number(c.amount_usd), cost: c })),

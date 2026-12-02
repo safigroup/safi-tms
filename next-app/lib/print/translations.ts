@@ -69,11 +69,11 @@ const STRINGS: Record<string, { en: string; fr: string }> = {
   empty_return_tag: { en: "Empty return", fr: "Retour à vide" },
   empty_return_total: { en: "Of which, empty return legs", fr: "Dont retours à vide" },
 
-  // trip funds statement: money allocated to the trip and what was paid out of it
+  // trip funds statement: money allocated to the trip against every trip cost
   balance_statement: { en: "Trip funds statement", fr: "Relevé des fonds du voyage" },
   funds_note: {
-    en: "Money allocated to the trip and the costs paid from it (driver float). Costs paid by the office, an agent or card are in the cost table above.",
-    fr: "Fonds alloués au voyage et dépenses réglées sur ces fonds (caisse chauffeur). Les coûts payés par le bureau, un agent ou par carte figurent dans le tableau des coûts ci-dessus.",
+    en: "Money allocated to the trip, and every cost on the trip whoever paid it, with the running balance.",
+    fr: "Fonds alloués au voyage et tous les coûts du voyage, quel que soit le payeur, avec le solde courant.",
   },
   entry: { en: "Entry", fr: "Libellé" },
   debit: { en: "Debit", fr: "Débit" },
@@ -81,9 +81,9 @@ const STRINGS: Record<string, { en: string; fr: string }> = {
   balance: { en: "Balance", fr: "Solde" },
   funds_allocated: { en: "Funds allocated", fr: "Fonds alloués" },
   total_allocated: { en: "Total allocated", fr: "Total alloué" },
-  total_spent: { en: "Spent from the funds", fr: "Dépensé sur les fonds" },
-  budget_remaining: { en: "Still to account for", fr: "Reste à justifier" },
-  overspent: { en: "Overspent", fr: "Dépassement" },
+  total_spent: { en: "Trip costs", fr: "Coûts du voyage" },
+  budget_remaining: { en: "Left from the funds", fr: "Reste sur les fonds" },
+  overspent: { en: "Over the funds by", fr: "Dépassement des fonds" },
 
   // cashbook account statement
   account_statement: { en: "Account statement", fr: "Relevé de compte" },

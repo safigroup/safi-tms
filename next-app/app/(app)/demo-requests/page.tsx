@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import type { DemoRequest } from "@/lib/types";
 import { DEMO_COUNTRIES, DEMO_FLEET_SIZES } from "@/lib/demoRequests/options";
-import { Spinner } from "@/lib/components/Spinner";
+import { PageLoading } from "@/lib/components/Loading";
 import { PageBand } from "@/lib/components/PageBand";
 
 const countryName = (code: string | null) => DEMO_COUNTRIES.find((c) => c.code === code)?.en ?? null;
@@ -24,7 +24,7 @@ export default function DemoRequestsPage() {
   }, []);
 
   if (loadError) return <div className="note bad">{loadError}</div>;
-  if (!requests) return <div className="panel"><Spinner /></div>;
+  if (!requests) return <PageLoading kicker="Platform" figs={3} />;
 
   // Counted back from when the list loaded -- just a rough "how busy lately".
   const within = (days: number) => requests.filter((r) => loadedAt - new Date(r.created_at).getTime() <= days * 86_400_000).length;

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { durationLabel, m0, m2, today } from "@/lib/format";
 import { useCompanyTimeZone } from "@/lib/components/CompanyTimeZone";
-import { Spinner } from "@/lib/components/Spinner";
+import { LoadingRows, PageLoading } from "@/lib/components/Loading";
 import { PageBand, type BandFig } from "@/lib/components/PageBand";
 import { kpi, pctDelta, ptsDelta } from "@/lib/components/bandFigs";
 import { MonthlyChart } from "@/lib/components/MonthlyChart";
@@ -100,7 +100,7 @@ export default function OverviewPage() {
   }, [day, span, role]);
 
   if (error && !data) return <div className="note bad">{error}</div>;
-  if (!data) return <div className="panel"><Spinner /></div>;
+  if (!data) return <PageLoading kicker="Overview" figs={5} body="dashboard" />;
 
   const finance = FINANCE_ROLES.includes(data.role);
   const { current, previous } = monthToDate(day);
@@ -419,7 +419,7 @@ function TruckProfit({ data, running, from, to }: { data: BootstrapPayload; runn
     return (
       <section className="panel">
         <div className="panel-head"><h2>Profit per truck</h2></div>
-        <Spinner />
+        <LoadingRows rows={4} />
       </section>
     );
   }
@@ -455,7 +455,7 @@ function BorderWaits({ data, crossings, from, to, now }: { data: BootstrapPayloa
     return (
       <section className="panel">
         <div className="panel-head"><h2>Border waiting times</h2></div>
-        <Spinner />
+        <LoadingRows rows={4} />
       </section>
     );
   }

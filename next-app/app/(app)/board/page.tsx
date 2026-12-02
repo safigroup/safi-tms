@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { m0, m2, today, waitLabel } from "@/lib/format";
 import { useBusyGroup } from "@/lib/useBusyGroup";
-import { Spinner } from "@/lib/components/Spinner";
+import { PageLoading } from "@/lib/components/Loading";
 import { buildTimeline, routeProgress, type Stop } from "@/lib/trips/timeline";
 import { checkTimes, isTimeField, tripMilestones, type Milestone, type TimeEdits } from "@/lib/trips/milestones";
 import type { AuditLogEntry, BoardTrip, BootstrapPayload, RateCard, TripEvent, TripStatus } from "@/lib/types";
@@ -117,7 +117,7 @@ export default function BoardPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- intentionally mount-once; load is recreated every render, adding it here would refetch on every render too
   }, []);
 
-  if (!data) return <div className="panel"><Spinner /></div>;
+  if (!data) return <PageLoading kicker="Board" figs={4} />;
 
   const all = data.board;
   const rolling = all.filter((t) => ["loading", "in_transit", "at_border"].includes(t.status));

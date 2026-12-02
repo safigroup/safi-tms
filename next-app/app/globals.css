@@ -1,5 +1,9 @@
 :root {
   --ground: #F6F4EF;
+  --sk: #ECE7DC;
+  --sk-shine: #F8F5EF;
+  --sk-band: rgba(245, 242, 234, .10);
+  --sk-band-shine: rgba(245, 242, 234, .22);
   --card: #FCFAF6;
   --field-bg: #FFFFFF;
   --ink: #1A1D23;
@@ -50,6 +54,10 @@
    light regardless of the app's on-screen theme. */
 [data-theme="dark"] {
   --ground: #14161A;
+  --sk: #252932;
+  --sk-shine: #30353F;
+  --sk-band: rgba(232, 234, 237, .08);
+  --sk-band-shine: rgba(232, 234, 237, .16);
   --card: #1C1F26;
   --field-bg: #242830;
   --ink: #E8EAED;
@@ -4114,26 +4122,224 @@ table.sum-table tr.sum-total td {
   }
 }
 
-/* loading spinner (Stage 1 UI/UX pass) */
-.spinner {
-  display: inline-block;
-  width: 15px;
-  height: 15px;
-  border: 2px solid var(--rule);
-  border-top-color: var(--stamp);
-  border-radius: 50%;
-  animation: spin .7s linear infinite
+/* Loading (lib/components/Loading.tsx): placeholders shaped like what's
+   coming, shown only after a quarter of a second so quick loads never
+   flash; content being reloaded stays, faded; a line along the band's top
+   while it does. Still, for anyone who has asked for less motion. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap
 }
 
-@keyframes spin {
+.sk {
+  display: block;
+  max-width: 100%;
+  border-radius: 6px;
+  background: var(--sk);
+  position: relative;
+  overflow: hidden
+}
+
+.sk::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 20%, var(--sk-shine) 50%, transparent 80%);
+  transform: translateX(-100%);
+  animation: sk-shine 1.4s ease-in-out infinite
+}
+
+.ops-band .sk {
+  background: var(--sk-band)
+}
+
+.ops-band .sk::after {
+  background: linear-gradient(100deg, transparent 20%, var(--sk-band-shine) 50%, transparent 80%)
+}
+
+@keyframes sk-shine {
   to {
-    transform: rotate(360deg)
+    transform: translateX(100%)
+  }
+}
+
+@keyframes load-in {
+  from {
+    opacity: 0
+  }
+}
+
+.page-loading,
+.sk-later {
+  animation: load-in .2s ease-out .25s both
+}
+
+.sk-body {
+  display: grid;
+  gap: 16px
+}
+
+.sk-band .ops-title .sk {
+  margin: 4px 0 6px
+}
+
+.sk-band .ops-fig .k,
+.sk-band .ops-fig .v,
+.sk-band .ops-fig .n {
+  display: block
+}
+
+.sk-band .ops-fig .v .sk {
+  margin: 8px 0 6px
+}
+
+.sk-band .ops-tab {
+  cursor: default
+}
+
+.sk-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 13px 18px;
+  border-bottom: 1px solid var(--rule-soft)
+}
+
+.sk-row:last-child {
+  border-bottom: none
+}
+
+.sk-stack {
+  display: grid;
+  gap: 7px;
+  flex: 1;
+  min-width: 0
+}
+
+.sk-pill {
+  flex: none;
+  border-radius: 999px
+}
+
+.sk-lines {
+  display: grid;
+  gap: 10px;
+  padding: 16px 18px
+}
+
+.sk-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start
+}
+
+.sk-split.even {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr)
+}
+
+@media(max-width:900px) {
+  .sk-split,
+  .sk-split.even {
+    grid-template-columns: minmax(0, 1fr)
+  }
+}
+
+.load-slow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+  margin-bottom: 16px;
+  padding: 14px 18px;
+  border-left: 3px solid var(--waiting)
+}
+
+.load-slow p {
+  flex: 1 1 300px;
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--ink-soft)
+}
+
+.load-slow strong {
+  color: var(--ink)
+}
+
+.load-slow button.primary {
+  width: auto;
+  padding: 8px 16px
+}
+
+/* reloading: the old content stays put, faded, from a moment in */
+.refresh-wrap {
+  transition: opacity .2s ease, filter .2s ease
+}
+
+.refresh-wrap.refreshing {
+  opacity: .5;
+  filter: saturate(.6);
+  transition-delay: .15s
+}
+
+.ops-band .ops-title,
+.ops-band .ops-figs {
+  transition: opacity .2s ease
+}
+
+.ops-band[aria-busy="true"] .ops-title,
+.ops-band[aria-busy="true"] .ops-figs {
+  opacity: .55;
+  transition-delay: .15s
+}
+
+.ops-progress {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  overflow: hidden;
+  z-index: 1;
+  animation: load-in .2s ease-out .15s both
+}
+
+.ops-progress::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 40%;
+  border-radius: 3px;
+  background: var(--band-accent);
+  animation: ops-progress 1.1s ease-in-out infinite
+}
+
+@keyframes ops-progress {
+  from {
+    left: -40%
+  }
+
+  to {
+    left: 100%
   }
 }
 
 @media(prefers-reduced-motion:reduce) {
-  .spinner {
+  .sk::after {
     animation: none
+  }
+
+  .ops-progress::before {
+    left: 0;
+    width: 100%;
+    animation: none;
+    opacity: .7
   }
 }
 

@@ -20,7 +20,8 @@ export type BandTab = { key: string; label: string; count?: number };
 // kicker (the page's group), the page's headline, a line of context, its
 // main actions on the right, and the page's key figures in a row below.
 // `children` sits between the headline and the figures -- a picker or the
-// page's filters.
+// page's filters. `busy` runs a thin line along its top while the page
+// reloads what's below (Refreshing, in lib/components/Loading.tsx).
 export function PageBand({
   kicker,
   title,
@@ -32,6 +33,7 @@ export function PageBand({
   tab,
   onTab,
   label,
+  busy = false,
   children,
 }: {
   kicker: string;
@@ -44,10 +46,12 @@ export function PageBand({
   tab?: string;
   onTab?: (key: string) => void;
   label?: string;
+  busy?: boolean;
   children?: ReactNode;
 }) {
   return (
-    <section className="ops-band" aria-label={label ?? kicker}>
+    <section className="ops-band" aria-label={label ?? kicker} aria-busy={busy}>
+      {busy ? <div className="ops-progress" aria-hidden="true" /> : null}
       <div className="ops-band-top">
         <div className="ops-head">
           <div className="ops-kicker">{kicker}</div>

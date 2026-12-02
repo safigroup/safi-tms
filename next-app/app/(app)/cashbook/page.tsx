@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { m2, n2, today } from "@/lib/format";
 import { Letterhead } from "@/lib/components/Company";
-import { Spinner } from "@/lib/components/Spinner";
+import { LoadingRows, PageLoading, Refreshing } from "@/lib/components/Loading";
 import { PageBand } from "@/lib/components/PageBand";
 import { t, type PrintLang } from "@/lib/print/translations";
 import { buildCashStatement, reconciledBalance, type CashStatement } from "@/lib/cashbook/statement";
@@ -83,7 +83,7 @@ export default function CashbookPage() {
   }, [printing]);
 
   if (loadError) return <div className="note bad">{loadError}</div>;
-  if (!overview) return <div className="panel"><Spinner /></div>;
+  if (!overview) return <PageLoading kicker="Cashbook" figs={3} body="split" />;
 
   const { accounts } = overview;
   const active = accounts.filter((a) => a.is_active);
@@ -336,7 +336,7 @@ export default function CashbookPage() {
               </div>
             </>
           ) : accounts.length ? (
-            <Spinner />
+            <LoadingRows rows={6} />
           ) : (
             <div className="empty">Statements appear here once you&apos;ve added an account.</div>
           )}
@@ -722,7 +722,9 @@ function SummaryView({ firstMonth, thisMonth }: { firstMonth: string; thisMonth:
     };
   }, [key, fromMonth, toMonth, valid]);
 
-  const s = loaded?.key === key ? loaded.summary : null;
+  // Another range of months: the one on screen stays, faded, until it's in.
+  const s = loaded?.summary ?? null;
+  const refreshing = valid && loaded?.key !== key;
   const usd = (n: number | undefined) => (n ? m2(n) : "");
   const exportHref = `/api/cashbook/export?${new URLSearchParams({ from: fromMonth, to: toMonth, lang })}`;
 
@@ -752,9 +754,9 @@ function SummaryView({ firstMonth, thisMonth }: { firstMonth: string; thisMonth:
       ) : loaded?.key === key && loaded.error ? (
         <div className="panel-body"><div className="note bad" style={{ marginBottom: 0 }}>{loaded.error}</div></div>
       ) : !s ? (
-        <Spinner />
+        <LoadingRows rows={6} />
       ) : (
-        <>
+        <Refreshing busy={refreshing}>
           {s.missingRates.length ? (
             <div className="panel-body" style={{ paddingTop: 0 }}>
               <div className="note warn" style={{ marginBottom: 0 }}>Left out: no exchange rate on file for {s.missingRates.join(", ")}.</div>
@@ -806,7 +808,7 @@ function SummaryView({ firstMonth, thisMonth }: { firstMonth: string; thisMonth:
           <div className="panel-body bar-note">
             Each line in USD at the rate locked when it was entered; customer payments in other currencies at the rate on file the day they arrived. Trip costs paid from a driver&apos;s float aren&apos;t here: they&apos;re inside the trip allocations.
           </div>
-        </>
+        </Refreshing>
       )}
     </div>
   );

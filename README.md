@@ -27,7 +27,7 @@ next-app/                     the application — see next-app/README.md for loc
   app/api/                    server route handlers — the only code allowed to hold a service-role client
   app/login/, accept-invite/, forgot-password/, reset-password/   public auth pages
   lib/auth/                   getAuthedOrgContext (per-org), getAuthedPlatformAdmin (cross-org), permissions.ts
-  lib/components/             shared client components (Nav, ThemeToggle, OrganizationsPicker, Spinner)
+  lib/components/             shared client components (Nav, ThemeToggle, OrganizationsPicker, Loading)
   supabase/migrations/        tracked schema history — applied to staging, then production, explicitly
   supabase/seed.sql           staging-only reference data, deliberately not in migrations/
 index.html, vendor/, archives/   the pre-Next.js single-file app — legacy, see below

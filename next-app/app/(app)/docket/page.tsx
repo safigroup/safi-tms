@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { m2, lab, today } from "@/lib/format";
 import { prepareFile } from "@/lib/imagePrep";
 import { saveCostDraft, loadCostDraft, clearCostDraft, type CostDraft } from "@/lib/costDraft";
-import { Spinner } from "@/lib/components/Spinner";
+import { PageLoading } from "@/lib/components/Loading";
 import { TripLedgerBody } from "@/lib/components/TripLedgerBody";
 import type { PrintLang } from "@/lib/print/translations";
 import type { AuditLogEntry, BootstrapPayload, BoardTrip, FxRate, TripAllocation, TripCost, TripDocument } from "@/lib/types";
@@ -169,7 +169,7 @@ export default function DocketPage() {
     updateDraft({ ...patch, amt });
   }
 
-  if (!data) return <div className="panel"><Spinner /></div>;
+  if (!data) return <PageLoading kicker="Cost docket" figs={0} body="split" />;
 
   const open = data.board.filter((t) => !["closed", "cancelled"].includes(t.status));
   const trip = data.board.find((t) => t.trip_id === tripId) || null;

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { m0, m2, num, lab, today } from "@/lib/format";
-import { Spinner } from "@/lib/components/Spinner";
+import { LoadingRows, PageLoading, Refreshing } from "@/lib/components/Loading";
 import { PageBand, type BandFig } from "@/lib/components/PageBand";
 import { betterWorse, kpi, pctDelta } from "@/lib/components/bandFigs";
 import { MonthlyChart } from "@/lib/components/MonthlyChart";
@@ -202,15 +202,20 @@ export default function ReportsPage() {
     if (printing || comparePrinting) window.print();
   }, [printing, comparePrinting]);
 
-  if (!data) return <div className="panel"><Spinner /></div>;
+  if (!data) {
+    const at = VIEWS.findIndex((v) => v.key === view);
+    return <PageLoading kicker={VIEWS[at].kicker} figs={5} tabs={VIEWS.map((v) => v.label)} tab={at} body={view === "truck" ? "report" : "dashboard"} />;
+  }
 
   const canEdit = CAN_EDIT_COMMERCIAL.includes(data.role);
   const truck = data.trucks.find((t) => t.id === truckId) ?? null;
-  const shown = report && range && !loadingReport ? report : null;
+  // While another period or truck loads, what's on screen stays, faded.
+  const shown = report && range ? report : null;
   const verdict = shown ? headline(shown) : null;
   const preset = RANGES.find((r) => r.key === rangeKey);
   const periodLabel = range ? [preset && !["all", "custom"].includes(preset.key) ? preset.label : null, range.label].filter(Boolean).join(" · ") : undefined;
-  const compared = !oneTruck && compare && range && !loadingCompare ? compare : null;
+  const compared = !oneTruck && compare && range ? compare : null;
+  const reloading = oneTruck ? loadingReport && !!report : loadingCompare && !!compare;
   // The period as an Excel workbook: everything, or one truck's.
   const excelHref = range && !(range.from && range.to && range.from > range.to)
     ? `/api/reports/export?${new URLSearchParams({ ...(oneTruck && truckId ? { truck: truckId } : {}), ...(range.from ? { from: range.from } : {}), ...(range.to ? { to: range.to } : {}), lang: printLang })}`
@@ -317,6 +322,7 @@ export default function ReportsPage() {
         tab={view}
         onTab={(key) => setView(key as View)}
         label="Reports"
+        busy={reloading}
         actions={oneTruck && truck ? (
           <>
             {canEdit ? (
@@ -329,7 +335,7 @@ export default function ReportsPage() {
                 <button type="button" className={"chip" + (printLang === "en" ? " on" : "")} aria-pressed={printLang === "en"} onClick={() => setPrintLang("en")}>EN</button>
                 <button type="button" className={"chip" + (printLang === "fr" ? " on" : "")} aria-pressed={printLang === "fr"} onClick={() => setPrintLang("fr")}>FR</button>
                 {excelHref ? <a className="act" href={excelHref} download title="This truck's trips and costs for the period, as an Excel workbook.">Excel</a> : null}
-                <button type="button" className="ops-cta" disabled={preparing} onClick={startPrint}>{preparing ? "Preparing…" : "Print / PDF"}</button>
+                <button type="button" className="ops-cta" disabled={preparing || reloading} onClick={startPrint}>{preparing ? "Preparing…" : "Print / PDF"}</button>
               </>
             ) : null}
           </>
@@ -338,7 +344,7 @@ export default function ReportsPage() {
             <button type="button" className={"chip" + (printLang === "en" ? " on" : "")} aria-pressed={printLang === "en"} onClick={() => setPrintLang("en")}>EN</button>
             <button type="button" className={"chip" + (printLang === "fr" ? " on" : "")} aria-pressed={printLang === "fr"} onClick={() => setPrintLang("fr")}>FR</button>
             {excelHref ? <a className="act" href={excelHref} download title="Every truck, route, customer, trip and truck cost for the period, as an Excel workbook.">Excel</a> : null}
-            <button type="button" className="ops-cta" disabled={preparing} onClick={startComparePrint}>{preparing ? `Preparing${progress ? ` ${progress}` : ""}…` : "Print / PDF"}</button>
+            <button type="button" className="ops-cta" disabled={preparing || reloading} onClick={startComparePrint}>{preparing ? `Preparing${progress ? ` ${progress}` : ""}…` : "Print / PDF"}</button>
           </>
         ) : null}
         figs={!oneTruck ? (compared ? compareFigs(view as CompareView, compared) : undefined) : shown && range ? bandFigs(shown, range) : undefined}
@@ -403,15 +409,16 @@ export default function ReportsPage() {
 
       {!oneTruck ? (
         compareError ? <div className="note bad">{compareError}</div>
-          : compared ? <div className="dash-grid"><CompareBody view={view as CompareView} c={compared} onTruck={openTruck} /></div>
-            : <div className="panel"><Spinner /></div>
+          : compared ? <Refreshing busy={loadingCompare}><div className="dash-grid"><CompareBody view={view as CompareView} c={compared} onTruck={openTruck} /></div></Refreshing>
+            : <section className="panel"><LoadingRows rows={6} /></section>
       ) : !truck ? (
         <div className="empty">Add a truck under Admin → Fleet to see its report.</div>
-      ) : loadingReport || !range ? (
-        <div className="panel"><Spinner /></div>
-      ) : reportError ? (
+      ) : reportError && !loadingReport ? (
         <div className="note bad">{reportError}</div>
-      ) : report ? (
+      ) : !report || !range ? (
+        <section className="panel"><LoadingRows rows={6} /></section>
+      ) : (
+        <Refreshing busy={loadingReport}>
         <ReportBody
           report={report}
           range={range}
@@ -425,7 +432,8 @@ export default function ReportsPage() {
           curOpts={curOpts}
           fx={data.fx}
         />
-      ) : null}
+        </Refreshing>
+      )}
 
       {comparePrinting ? <CompareReportSheet view={comparePrinting.view} print={comparePrinting.print} lang={printLang} onDone={() => setComparePrinting(null)} /> : null}
       {printing ? <TruckReportSheet report={printing} lang={printLang} depth={printDepth} onDone={() => setPrinting(null)} /> : null}

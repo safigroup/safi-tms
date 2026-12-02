@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { m2, lab, today } from "@/lib/format";
 import { Letterhead } from "@/lib/components/Company";
-import { Spinner } from "@/lib/components/Spinner";
+import { PageLoading } from "@/lib/components/Loading";
 import { PageBand } from "@/lib/components/PageBand";
 import { estimateTripCost, type CostTemplateLine, type CostEstimate } from "@/lib/estimates/estimateTripCost";
 import type { RouteCostAnalysis } from "@/lib/insights/computeRouteCostDeltas";
@@ -98,7 +98,7 @@ export default function EstimatesPage() {
     setPrintLang(country === "CD" ? "fr" : "en");
   }, [customerId, data]);
 
-  if (!data) return <div className="panel"><Spinner /></div>;
+  if (!data) return <PageLoading kicker="Estimator" figs={4} body="split" />;
 
   const activeRoutes = data.routes.filter((r) => r.is_active !== false);
   const route = data.routes.find((r) => r.id === routeId) ?? null;

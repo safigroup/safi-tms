@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { setActiveOrg } from "@/app/(app)/actions";
 import type { Organization } from "@/lib/types";
-import { Spinner } from "@/lib/components/Spinner";
+import { PageLoading } from "@/lib/components/Loading";
 import { PageBand } from "@/lib/components/PageBand";
 
 // Shared by app/(app)/organizations/page.tsx (switching/editing/creating
@@ -50,7 +50,7 @@ export function OrganizationsPicker() {
   }, []);
 
   if (loadError) return <div className="note bad">{loadError}</div>;
-  if (!orgs) return <div className="panel"><Spinner /></div>;
+  if (!orgs) return <PageLoading kicker="Platform" figs={0} />;
 
   return (
     <>

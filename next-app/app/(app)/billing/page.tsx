@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { dayIn, m0, m2, lab, today } from "@/lib/format";
 import { splitLines } from "@/lib/company";
 import { Letterhead, useCompany } from "@/lib/components/Company";
-import { Spinner } from "@/lib/components/Spinner";
+import { PageLoading } from "@/lib/components/Loading";
 import { PageBand } from "@/lib/components/PageBand";
 import { t, invoiceTypeLabel, type PrintLang } from "@/lib/print/translations";
 import type { ArInvoice, BillableTrip, BootstrapPayload } from "@/lib/types";
@@ -87,7 +87,7 @@ export default function BillingPage() {
     if (printData) window.print();
   }, [printData]);
 
-  if (!data) return <div className="panel"><Spinner /></div>;
+  if (!data) return <PageLoading kicker="Billing" figs={4} />;
 
   const out = data.ar.filter((i) => Number(i.outstanding) > 0);
   const overdue = out.filter((i) => i.days_overdue > 0);

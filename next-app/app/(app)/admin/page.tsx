@@ -4,7 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { num, today, lab } from "@/lib/format";
-import { Spinner } from "@/lib/components/Spinner";
+import { LoadingRows, PageLoading } from "@/lib/components/Loading";
 import { PageBand } from "@/lib/components/PageBand";
 import type { BootstrapPayload, Customer, Route, FxRate, RouteBorderPath, PaymentMilestone, RouteCostTemplateLine } from "@/lib/types";
 import { useCompanyTimeZone } from "@/lib/components/CompanyTimeZone";
@@ -231,7 +231,7 @@ export default function AdminPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- intentionally mount-once; load/loadTeam/loadApiKeys are recreated every render, adding them here would refetch on every render too
   }, []);
 
-  if (!data) return <div className="panel"><Spinner /></div>;
+  if (!data) return <PageLoading kicker="Admin" figs={0} body="split" />;
 
   const masters: Record<string, unknown[]> = {
     customers: data.customers, trucks: data.trucks, drivers: data.drivers, routes: data.routes, rate_cards: data.rateCards,
@@ -291,7 +291,7 @@ export default function AdminPage() {
             ) : team ? (
               <TeamList members={team} selected={selected} onSelect={(id) => { setSelected(id); setCreating(false); }} />
             ) : (
-              <Spinner />
+              <LoadingRows rows={4} />
             )
           ) : view === "payment_schedule" ? (
             <div className="empty">Configure how customers without their own schedule are invoiced, on the right.</div>
@@ -299,7 +299,7 @@ export default function AdminPage() {
             apiKeys ? (
               <ApiKeyList keys={apiKeys} canManage={canManageKeys} onRevoked={loadApiKeys} />
             ) : (
-              <Spinner />
+              <LoadingRows rows={3} />
             )
           ) : (
             <EntityList
@@ -1397,7 +1397,7 @@ function PaymentScheduleEditor({ canEdit }: { canEdit: boolean }) {
     await load();
   }
 
-  if (!milestones) return <Spinner />;
+  if (!milestones) return <LoadingRows rows={3} />;
   return (
     <div>
       <div className="hint" style={{ marginBottom: 13 }}>

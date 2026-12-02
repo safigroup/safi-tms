@@ -4320,6 +4320,32 @@ table.sum-table tr.sum-total td {
   animation: ops-progress 1.1s ease-in-out infinite
 }
 
+/* the company's data being looked at again in the background
+   (lib/components/Bootstrap.tsx): a thin line along the top of the window,
+   only if it takes more than a moment */
+.sync-bar {
+  position: fixed;
+  top: env(safe-area-inset-top, 0px);
+  left: 0;
+  right: 0;
+  height: 2px;
+  overflow: hidden;
+  z-index: 1000;
+  pointer-events: none;
+  animation: load-in .2s ease-out .4s both
+}
+
+.sync-bar::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 30%;
+  border-radius: 2px;
+  background: var(--settled);
+  animation: ops-progress 1.2s ease-in-out infinite
+}
+
 @keyframes ops-progress {
   from {
     left: -40%
@@ -4335,7 +4361,8 @@ table.sum-table tr.sum-total td {
     animation: none
   }
 
-  .ops-progress::before {
+  .ops-progress::before,
+  .sync-bar::before {
     left: 0;
     width: 100%;
     animation: none;

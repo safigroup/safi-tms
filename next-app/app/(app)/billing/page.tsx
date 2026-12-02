@@ -1,8 +1,9 @@
 "use client";
 
+import { bootstrapProblem, useBootstrap } from "@/lib/components/Bootstrap";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { dayIn, m0, m2, lab, today } from "@/lib/format";
 import { splitLines } from "@/lib/company";
@@ -10,7 +11,7 @@ import { Letterhead, useCompany } from "@/lib/components/Company";
 import { PageLoading } from "@/lib/components/Loading";
 import { PageBand } from "@/lib/components/PageBand";
 import { t, invoiceTypeLabel, type PrintLang } from "@/lib/print/translations";
-import type { ArInvoice, BillableTrip, BootstrapPayload } from "@/lib/types";
+import type { ArInvoice, BillableTrip } from "@/lib/types";
 import { useCompanyTimeZone } from "@/lib/components/CompanyTimeZone";
 import { CashAccountField, useCashAccountChoice } from "@/lib/components/CashAccountField";
 
@@ -47,41 +48,32 @@ type InvoiceDetail = {
 };
 
 export default function BillingPage() {
-  const router = useRouter();
   const searchParams = useSearchParams();
-  const [data, setData] = useState<BootstrapPayload | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  // The company's data, shared with every page (lib/components/Bootstrap.tsx);
+  // load() looks again, after a save.
+  const boot = useBootstrap();
+  const { data } = boot;
+  const loadError = bootstrapProblem(boot);
+  const load = async () => { await boot.refresh(); };
   const [tab, setTab] = useState<"bill" | "inv">("bill");
   const [bucket, setBucket] = useState("open");
   const [selected, setSelected] = useState<string | null>(null);
   const [printData, setPrintData] = useState<InvoiceDetail | null>(null);
   const [printLang, setPrintLang] = useState<PrintLang>("en");
 
-  async function load() {
-    const res = await fetch("/api/bootstrap");
-    if (res.status === 401) {
-      router.push("/login");
-      return;
-    }
-    if (!res.ok) {
-      setLoadError("Couldn't load — try refreshing.");
-      return;
-    }
-    const payload: BootstrapPayload = await res.json();
-    setData(payload);
-    setLoadError(payload.fetchErrors.length ? `Couldn't load ${payload.fetchErrors.join(", ")}.` : null);
+  // A link to one trip (?trip=) opens it ready to invoice, once.
+  const linkedTrip = useRef(false);
+  useEffect(() => {
+    if (!data || linkedTrip.current) return;
+    linkedTrip.current = true;
     const wanted = searchParams.get("trip");
-    if (wanted && payload.billable.some((t) => t.trip_id === wanted)) {
+    if (wanted && data.billable.some((t) => t.trip_id === wanted)) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- opening the linked trip once its data is in
       setTab("bill");
       setSelected(wanted);
     }
-  }
+  }, [data, searchParams]);
 
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- standard fetch-on-mount
-    load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentionally mount-once; load is recreated every render, adding it here would refetch on every render too
-  }, []);
 
   useEffect(() => {
     if (printData) window.print();

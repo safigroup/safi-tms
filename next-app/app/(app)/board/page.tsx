@@ -1,8 +1,9 @@
 "use client";
 
+import { bootstrapProblem, useBootstrap } from "@/lib/components/Bootstrap";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { m0, m2, today, waitLabel } from "@/lib/format";
 import { useBusyGroup } from "@/lib/useBusyGroup";
@@ -75,10 +76,14 @@ const CAN_MANAGE_TRIPS = ["owner", "admin", "ops"];
 const CAN_OVERRIDE_RECORDS = ["owner", "admin"];
 
 export default function BoardPage() {
-  const router = useRouter();
   const searchParams = useSearchParams();
-  const [data, setData] = useState<BootstrapPayload | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  // The company's data, shared with every page (lib/components/Bootstrap.tsx);
+  // load() looks again, after a save.
+  const boot = useBootstrap();
+  const { data } = boot;
+  const error = bootstrapProblem(boot);
+  const load = async () => { await boot.refresh(); };
+  const loadedAt = boot.loadedAt ?? 0;
   // ?filter= and ?trip= let the Overview link straight to a stage or a trip.
   const [filter, setFilter] = useState(() => {
     const wanted = searchParams.get("filter");
@@ -86,36 +91,9 @@ export default function BoardPage() {
   });
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState("recent");
-  const [loadedAt, setLoadedAt] = useState(0);
   const [selected, setSelected] = useState<string | null>(() => searchParams.get("trip"));
   const [showNewTrip, setShowNewTrip] = useState(false);
 
-  async function load() {
-    const res = await fetch("/api/bootstrap");
-    if (res.status === 401) {
-      router.push("/login");
-      return;
-    }
-    if (!res.ok) {
-      setError("Couldn't load — try refreshing.");
-      return;
-    }
-    const payload: BootstrapPayload = await res.json();
-    setData(payload);
-    setLoadedAt(Date.now());
-    setError(payload.fetchErrors.length ? `Couldn't load ${payload.fetchErrors.join(", ")}.` : null);
-  }
-
-  useEffect(() => {
-    // load() is also called after mutations (create/advance/border event),
-    // so it has to stay a shared function rather than get inlined here --
-    // wrapping it in useCallback just to satisfy exhaustive-deps would
-    // re-run this effect every render, since router itself is a new
-    // reference each time.
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- standard fetch-on-mount, no cascading-render risk
-    load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentionally mount-once; load is recreated every render, adding it here would refetch on every render too
-  }, []);
 
   if (!data) return <PageLoading kicker="Board" figs={4} />;
 

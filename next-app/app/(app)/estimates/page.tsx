@@ -1,8 +1,9 @@
 "use client";
 
+import { bootstrapProblem, useBootstrap } from "@/lib/components/Bootstrap";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { useRouter } from "next/navigation";
+
 import { m2, lab, today } from "@/lib/format";
 import { Letterhead } from "@/lib/components/Company";
 import { PageLoading } from "@/lib/components/Loading";
@@ -10,7 +11,7 @@ import { PageBand } from "@/lib/components/PageBand";
 import { estimateTripCost, type CostTemplateLine, type CostEstimate } from "@/lib/estimates/estimateTripCost";
 import type { RouteCostAnalysis } from "@/lib/insights/computeRouteCostDeltas";
 import { t, catLabel, type PrintLang } from "@/lib/print/translations";
-import type { BootstrapPayload, Customer, Route } from "@/lib/types";
+import type { Customer, Route } from "@/lib/types";
 import { useCompanyTimeZone } from "@/lib/components/CompanyTimeZone";
 import { pickRateCard } from "@/lib/rates/pickRateCard";
 
@@ -27,9 +28,10 @@ const NEEDS_LABEL: Record<string, string> = {
 };
 
 export default function EstimatesPage() {
-  const router = useRouter();
-  const [data, setData] = useState<BootstrapPayload | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  // The company's data, shared with every page (lib/components/Bootstrap.tsx).
+  const boot = useBootstrap();
+  const { data } = boot;
+  const loadError = bootstrapProblem(boot);
   const [routeId, setRouteId] = useState("");
   const [borderPathId, setBorderPathId] = useState("");
   const [customerId, setCustomerId] = useState("");
@@ -41,27 +43,12 @@ export default function EstimatesPage() {
   const [printLang, setPrintLang] = useState<PrintLang>("en");
   const timeZone = useCompanyTimeZone();
 
-  async function load() {
-    const res = await fetch("/api/bootstrap");
-    if (res.status === 401) {
-      router.push("/login");
-      return;
-    }
-    if (!res.ok) {
-      setLoadError("Couldn't load — try refreshing.");
-      return;
-    }
-    const payload: BootstrapPayload = await res.json();
-    setData(payload);
-    setLoadError(payload.fetchErrors.length ? `Couldn't load ${payload.fetchErrors.join(", ")}.` : null);
-    if (payload.routes.length) setRouteId((cur) => cur || payload.routes[0].id);
-  }
-
+  // The first route, until one is picked.
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- standard fetch-on-mount
-    load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentionally mount-once; load is recreated every render
-  }, []);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- a default once the routes are in
+    if (data?.routes.length) setRouteId((cur) => cur || data.routes[0].id);
+  }, [data]);
+
 
   useEffect(() => {
     if (printing) window.print();

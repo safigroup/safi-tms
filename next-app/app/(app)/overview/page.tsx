@@ -1,8 +1,9 @@
 "use client";
 
+import { bootstrapProblem, useBootstrap } from "@/lib/components/Bootstrap";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+
 import { durationLabel, m0, m2, today } from "@/lib/format";
 import { useCompanyTimeZone } from "@/lib/components/CompanyTimeZone";
 import { LoadingRows, PageLoading } from "@/lib/components/Loading";
@@ -42,47 +43,37 @@ const INVOICE_ITEMS_SHOWN = 6;
 
 type Collections = { current: number; previous: number; missingRates: string[] };
 export default function OverviewPage() {
-  const router = useRouter();
   // Months and "today" are the company's calendar, the same one trip dates
   // are entered in -- not UTC, and not the viewer's own clock.
   const timeZone = useCompanyTimeZone();
-  const [data, setData] = useState<BootstrapPayload | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loadedAt, setLoadedAt] = useState(0);
-  const [day, setDay] = useState("");
+  // The company's data, shared with every page (lib/components/Bootstrap.tsx).
+  const boot = useBootstrap();
+  const { data } = boot;
+  const error = bootstrapProblem(boot);
+  const loadedAt = boot.loadedAt ?? 0;
+  const day = data ? today(timeZone) : "";
   const [collections, setCollections] = useState<Collections | null>(null);
   const [span, setSpan] = useState<number>(6);
   const [crossings, setCrossings] = useState<TripCrossing[] | null>(null);
   const [running, setRunning] = useState<Record<string, number> | null>(null);
 
-  async function load() {
-    const res = await fetch("/api/bootstrap");
-    if (res.status === 401) return router.push("/login");
-    if (!res.ok) return setError("Couldn't load — try refreshing.");
-    const payload: BootstrapPayload = await res.json();
-    const todayIso = today(timeZone);
-    setData(payload);
-    setLoadedAt(Date.now());
-    setDay(todayIso);
-    setError(payload.fetchErrors.length ? `Couldn't load ${payload.fetchErrors.join(", ")}.` : null);
-    if (FINANCE_ROLES.includes(payload.role)) {
-      const { current, previous } = monthToDate(todayIso);
-      const qs = new URLSearchParams({ from: current.from, to: current.to, prevFrom: previous.from, prevTo: previous.to });
-      const c = await fetch(`/api/dashboard/collections?${qs}`);
-      if (c.ok) setCollections(await c.json());
-    }
-  }
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- standard fetch-on-mount
-    load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentionally mount-once
-  }, []);
 
   // Border crossings (everyone) and truck running costs (finance) for the
   // chosen span, refetched when it changes. A late answer for a span that's
   // no longer chosen is dropped.
   const role = data?.role;
+
+  // Cash collected this month against last (owners, admins, finance).
+  useEffect(() => {
+    if (!role || !FINANCE_ROLES.includes(role)) return;
+    const { current, previous } = monthToDate(today(timeZone));
+    const qs = new URLSearchParams({ from: current.from, to: current.to, prevFrom: previous.from, prevTo: previous.to });
+    let live = true;
+    fetch(`/api/dashboard/collections?${qs}`)
+      .then((c) => (c.ok ? c.json() : null))
+      .then((body: Collections | null) => { if (live && body) setCollections(body); });
+    return () => { live = false; };
+  }, [role, timeZone]);
   useEffect(() => {
     if (!day || !role) return;
     const months = lastMonths(day, span);

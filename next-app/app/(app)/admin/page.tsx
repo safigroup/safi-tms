@@ -1,5 +1,6 @@
 "use client";
 
+import { bootstrapProblem, useBootstrap } from "@/lib/components/Bootstrap";
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -8,7 +9,6 @@ import { LoadingRows, PageLoading } from "@/lib/components/Loading";
 import { PageBand } from "@/lib/components/PageBand";
 import type { BootstrapPayload, Customer, Route, FxRate, RouteBorderPath, PaymentMilestone, RouteCostTemplateLine } from "@/lib/types";
 import { useCompanyTimeZone } from "@/lib/components/CompanyTimeZone";
-import { reloadNav } from "@/lib/components/Nav";
 import { Letterhead, useCompany } from "@/lib/components/Company";
 import { COMPANY_MAX, splitLines, type CompanyDetails, type CompanyField } from "@/lib/company";
 import { dayLabel } from "@/lib/reports/periods";
@@ -173,8 +173,12 @@ type ApiKey = { id: string; name: string; key_prefix: string; created_at: string
 
 export default function AdminPage() {
   const router = useRouter();
-  const [data, setData] = useState<BootstrapPayload | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  // The company's data, shared with every page (lib/components/Bootstrap.tsx);
+  // load() looks again, after a save.
+  const boot = useBootstrap();
+  const { data } = boot;
+  const loadError = bootstrapProblem(boot);
+  const load = async () => { await boot.refresh(); };
   const [view, setView] = useState<ViewKey>("fx");
   const [selected, setSelected] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -185,26 +189,10 @@ export default function AdminPage() {
   // What's being typed in Admin -> Company, for the preview beside it.
   const [companyDraft, setCompanyDraft] = useState<CompanyDetails | null>(null);
 
-  async function load() {
-    const res = await fetch("/api/bootstrap");
-    if (res.status === 401) {
-      router.push("/login");
-      return;
-    }
-    if (!res.ok) {
-      setLoadError("Couldn't load — try refreshing.");
-      return;
-    }
-    const payload: BootstrapPayload = await res.json();
-    setData(payload);
-    setLoadError(payload.fetchErrors.length ? `Couldn't load ${payload.fetchErrors.join(", ")}.` : null);
-  }
-
   // New exchange rates: this page's list and the sidebar's late-rates
-  // badge and banner both need a fresh look.
+  // badge and banner share the data, so one look updates both.
   async function ratesChanged() {
     await load();
-    reloadNav();
   }
 
   async function loadTeam() {
@@ -225,10 +213,8 @@ export default function AdminPage() {
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- standard fetch-on-mount
-    load();
     loadTeam();
     loadApiKeys();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentionally mount-once; load/loadTeam/loadApiKeys are recreated every render, adding them here would refetch on every render too
   }, []);
 
   if (!data) return <PageLoading kicker="Admin" figs={0} body="split" />;

@@ -1,5 +1,6 @@
 "use client";
 
+import { useBootstrap } from "@/lib/components/Bootstrap";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -7,7 +8,7 @@ import { toast } from "sonner";
 import { ThemeToggle } from "@/lib/components/ThemeToggle";
 import { NavIcon, type IconName } from "@/lib/components/NavIcons";
 import { setActiveOrg } from "@/app/(app)/actions";
-import type { BootstrapPayload, Organization } from "@/lib/types";
+import type { Organization } from "@/lib/types";
 import { useCompanyTimeZone } from "@/lib/components/CompanyTimeZone";
 import { dayIn } from "@/lib/format";
 import { andList, fxStatus, shortDay } from "@/lib/fx/schedule";
@@ -58,11 +59,6 @@ const ROLE_LABEL: Record<string, string> = {
   viewer: "View only",
 };
 
-const RELOAD = "safi:nav-reload";
-
-// Tells the sidebar to fetch its counts again (see the bootstrap effect).
-export const reloadNav = () => window.dispatchEvent(new Event(RELOAD));
-
 const NAV_KEY = "safi:nav";
 
 // Two letters for the account's avatar, from the email's name part.
@@ -95,8 +91,9 @@ export function Nav({
   signOutAction: () => Promise<void>;
 }) {
   const pathname = usePathname();
-  const [data, setData] = useState<BootstrapPayload | null>(null);
-  const [fetchedAt, setFetchedAt] = useState<number | null>(null);
+  // The company's data, shared with the page beside it: its counts and the
+  // rates banner follow every save (lib/components/Bootstrap.tsx).
+  const { data, loadedAt: fetchedAt } = useBootstrap();
   const timeZone = useCompanyTimeZone();
   const [menuOpen, setMenuOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
@@ -104,22 +101,6 @@ export function Nav({
   const menuButton = useRef<HTMLButtonElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const wasOpen = useRef(false);
-
-  useEffect(() => {
-    const load = () =>
-      fetch("/api/bootstrap")
-        .then((res) => (res.ok ? res.json() : null))
-        .then((payload: BootstrapPayload | null) => {
-          setData(payload);
-          setFetchedAt(Date.now());
-        });
-    load();
-    // A page that changes what the badges and banner count (new exchange
-    // rates) asks for a fresh look with reloadNav(); otherwise they'd stay
-    // as they were until the next full page load.
-    window.addEventListener(RELOAD, load);
-    return () => window.removeEventListener(RELOAD, load);
-  }, []);
 
   useEffect(() => {
     if (!isPlatformAdmin) return;

@@ -41,7 +41,7 @@ export async function GET() {
       list<Row>("drivers", "*", [["full_name"], ["id"]]),
       list<Row>("rate_cards", "*", [["valid_from", { ascending: false }], ["id"]]),
       list<Row>("route_border_paths", "*", [["label"], ["id"]]),
-      list<Row>("route_cost_templates", "id, route_id, category, amount, currency, basis", [["id"]]),
+      list<Row>("route_cost_templates", "id, route_id, category, amount, currency, basis", [["route_id"], ["category"], ["id"]]),
       list<Milestone>("payment_milestones", "seq, customer_id, label, pct, requires_pod", [["id"]]),
       // invoices has no trip_id of its own -- that lives on invoice_lines,
       // which has no status of its own -- so this is resolved in two steps

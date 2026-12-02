@@ -3568,6 +3568,14 @@ table.sum-table tr.sum-total td {
   break-after: avoid
 }
 
+/* a line under a section heading saying what the section counts */
+#sheet .sec-note {
+  font-size: 11px;
+  color: #555;
+  margin: 4px 0 8px;
+  break-after: avoid
+}
+
 /* the trip ledger's tables: many short rows, amounts on one line */
 #sheet table.lt th {
   padding: 6px 5px
@@ -4954,6 +4962,11 @@ ul.list li.feed-row {
     grid-column: 2 / -1;
     justify-content: flex-end
   }
+}
+
+/* money allocated to the trip, in the Docket's cost list */
+ul.list li.feed-row.feed-alloc {
+  background: var(--stamp-wash)
 }
 
 /* trip budget: money spent against money allocated */

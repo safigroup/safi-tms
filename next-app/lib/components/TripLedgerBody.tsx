@@ -111,6 +111,7 @@ export function TripLedgerBody({
       {allocations.length ? (
         <>
           <div className="sec-title">{t(lang, "balance_statement")}</div>
+          <p className="sec-note">{t(lang, "funds_note")}</p>
           <table className="lt">
             <thead>
               <tr>

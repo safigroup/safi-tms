@@ -56,7 +56,8 @@ export default function DocketPage() {
   const [costs, setCosts] = useState<TripCost[]>([]);
   const [allocations, setAllocations] = useState<TripAllocation[]>([]);
   const [documents, setDocuments] = useState<TripDocument[]>([]);
-  const [tab, setTab] = useState<"ledger" | "balance" | "docs">("ledger");
+  const [tab, setTab] = useState<"costs" | "docs">("costs");
+  const [sideMode, setSideMode] = useState<"cost" | "funds">("cost");
   const timeZone = useCompanyTimeZone();
   const [draft, setDraft] = useState<CostDraft>(() => emptyDraft(timeZone));
   const [restoredNote, setRestoredNote] = useState(false);
@@ -186,6 +187,12 @@ export default function DocketPage() {
   const amtNum = parseFloat(draft.amt);
   const canWrite = CAN_MANAGE_TRIPS.includes(data.role);
   const canOverride = CAN_OVERRIDE_RECORDS.includes(data.role);
+  // Costs and the money allocated to the trip in one list, newest first. On
+  // the same day an allocation sits below that day's costs: it came first.
+  const feed = [
+    ...costs.map((c) => ({ kind: "cost" as const, date: c.incurred_on, cost: c })),
+    ...allocations.map((a) => ({ kind: "allocation" as const, date: a.allocated_on, allocation: a })),
+  ].sort((x, y) => y.date.localeCompare(x.date) || (x.kind === y.kind ? 0 : x.kind === "allocation" ? 1 : -1));
 
   async function handleSaveCost(e: FormEvent) {
     e.preventDefault();
@@ -259,6 +266,15 @@ export default function DocketPage() {
       toast.success("Cost entry removed");
       await loadDetail(tripId);
       await loadBootstrap();
+    }
+  }
+
+  async function handleDeleteAllocation(id: string) {
+    if (!confirm("Remove this allocation?")) return;
+    const res = await fetch(`/api/trip-allocations/${id}`, { method: "DELETE" });
+    if (res.ok && tripId) {
+      toast.success("Allocation removed");
+      await loadDetail(tripId);
     }
   }
 
@@ -351,17 +367,14 @@ export default function DocketPage() {
       <div className="grid">
       <div className="panel">
         <div className="tabs">
-          <button className={tab === "ledger" ? "on" : ""} onClick={() => setTab("ledger")}>
-            Ledger {costs.length ? <span className="c">({costs.length})</span> : null}
-          </button>
-          <button className={tab === "balance" ? "on" : ""} onClick={() => setTab("balance")}>
-            Balance {allocations.length ? <span className="c">({allocations.length})</span> : null}
+          <button className={tab === "costs" ? "on" : ""} onClick={() => setTab("costs")}>
+            Costs {costs.length ? <span className="c">({costs.length})</span> : null}
           </button>
           <button className={tab === "docs" ? "on" : ""} onClick={() => setTab("docs")}>
             Documents {documents.filter((d) => d.status === "pending").length ? <span className="badge">{documents.filter((d) => d.status === "pending").length}</span> : null}
           </button>
         </div>
-        {tab === "ledger" ? (
+        {tab === "costs" ? (
           editingCostId ? (
             <EditCostForm
               cost={costs.find((c) => c.id === editingCostId)!}
@@ -372,6 +385,7 @@ export default function DocketPage() {
             />
           ) : (
           <>
+          {allocations.length ? <FundsSummary allocations={allocations} costs={costs} /> : null}
           {canWrite && costs.length ? (
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 18px", borderBottom: "1px solid var(--rule-soft)" }}>
               <label style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 12.5, color: "var(--ink-soft)", cursor: "pointer" }}>
@@ -388,7 +402,23 @@ export default function DocketPage() {
           {/* Each cost as it was paid -- what, where, in the currency paid --
               and what it came to in dollars, like the landing page's trip. */}
           <ul className="list">
-            {costs.length ? costs.map((c) => (
+            {feed.length ? feed.map((f) => f.kind === "allocation" ? (
+              <li key={"a" + f.allocation.id} className="feed-row feed-alloc">
+                <span />
+                <div style={{ minWidth: 0 }}>
+                  <div className="feed-what">Funds allocated <span className="pill violet">to the trip</span></div>
+                  {f.allocation.description ? <div className="feed-desc">{f.allocation.description}</div> : null}
+                  <div className="r-mono">{f.allocation.allocated_on}{f.allocation.reference ? " · " + f.allocation.reference : ""}</div>
+                </div>
+                <div className="feed-amt">
+                  {f.allocation.currency !== "USD" ? <span className="feed-native">{m2(f.allocation.amount, f.allocation.currency)} →</span> : null}
+                  <span className="feed-usd">{m2(f.allocation.amount_usd)}</span>
+                </div>
+                <div className="feed-acts">
+                  {canWrite ? <button className="x" title="Remove this allocation" onClick={() => handleDeleteAllocation(f.allocation.id)}>✕</button> : null}
+                </div>
+              </li>
+            ) : (() => { const c = f.cost; return (
               <li key={c.id} className="feed-row">
                 {canWrite ? (
                   <input
@@ -419,7 +449,7 @@ export default function DocketPage() {
                   {canWrite ? <button className="x" title="Delete this cost" onClick={() => handleDeleteCost(c.id)}>✕</button> : null}
                 </div>
               </li>
-            )) : <li className="empty">No costs recorded on this trip yet.</li>}
+            ); })()) : <li className="empty">No costs recorded on this trip yet.</li>}
           </ul>
           {costs.length ? (
             <div className="feed-total">
@@ -429,16 +459,6 @@ export default function DocketPage() {
           ) : null}
           </>
           )
-        ) : tab === "balance" ? (
-          <BalanceTab
-            tripId={tripId}
-            allocations={allocations}
-            costs={costs}
-            curOpts={curOpts}
-            fx={data.fx}
-            canWrite={canWrite}
-            onChanged={async () => { if (tripId) await loadDetail(tripId); }}
-          />
         ) : (
           <DocsTab
             trip={trip}
@@ -451,9 +471,24 @@ export default function DocketPage() {
         )}
       </div>
       <div className="panel">
-        <div className="panel-head"><h2>Record a cost</h2></div>
+        {canWrite ? (
+          <div className="tabs">
+            <button type="button" className={sideMode === "cost" ? "on" : ""} onClick={() => setSideMode("cost")}>Record a cost</button>
+            <button type="button" className={sideMode === "funds" ? "on" : ""} onClick={() => setSideMode("funds")}>Allocate funds</button>
+          </div>
+        ) : (
+          <div className="panel-head"><h2>Record a cost</h2></div>
+        )}
         {!canWrite ? (
           <div className="empty">You have read-only access to this section.</div>
+        ) : sideMode === "funds" ? (
+          <AllocateFundsForm
+            key={tripId ?? ""}
+            tripId={tripId}
+            curOpts={curOpts}
+            fx={data.fx}
+            onChanged={async () => { if (tripId) await loadDetail(tripId); }}
+          />
         ) : (
         <form className="panel-body" onSubmit={handleSaveCost}>
           {formNote ? <div className="note bad">{formNote}</div> : null}
@@ -862,24 +897,57 @@ function CaptureField({
 
 // Money allocated to the trip set against everything it has spent, whoever
 // paid -- the on-screen twin of the printed ledger's balance statement.
-function BalanceTab({
+// What's happened to the money allocated to the trip: how much went out,
+// how much was paid from it (driver-float costs), and what's still to be
+// accounted for. Costs paid by the office, an agent or card come from an
+// account, not from these funds, so they're left out (see lib/tripStatement).
+function FundsSummary({ allocations, costs }: { allocations: TripAllocation[]; costs: TripCost[] }) {
+  const s = buildTripStatement(allocations, costs);
+  const over = s.balance < 0;
+  return (
+    <div className="d-sec">
+      <div className="d-figs" style={{ marginTop: 0 }}>
+        <div><div className="k">Allocated</div><div className="v">{m2(s.allocated)}</div></div>
+        <div><div className="k">Spent from it</div><div className="v">{m2(s.spent)}</div></div>
+        <div>
+          <div className="k">{over ? "Overspent" : "Still to account for"}</div>
+          <div className={"v" + (over ? " neg" : "")}>{m2(Math.abs(s.balance))}</div>
+        </div>
+      </div>
+      {s.allocated > 0 ? (
+        <div className="budget" aria-hidden="true">
+          <span className="budget-track">
+            <span
+              className={"budget-bar" + (s.spent > s.allocated ? " over" : s.spent / s.allocated >= 0.9 ? " near" : "")}
+              style={{ width: `${Math.min(100, (s.spent / s.allocated) * 100)}%` }}
+            />
+          </span>
+          <div className="budget-foot">
+            <span>{Math.round((s.spent / s.allocated) * 100)}% of the allocated funds spent</span>
+            <span>{m2(s.spent)} of {m2(s.allocated)}</span>
+          </div>
+        </div>
+      ) : null}
+      <div className="d-hint" style={{ marginTop: 8 }}>
+        Spent from it counts the costs marked <i>driver float</i>. Costs paid by the office, an agent or card come from an account, not from these funds.
+      </div>
+    </div>
+  );
+}
+
+// Money given to the trip (cash to the driver, a trip advance). It leaves
+// the chosen cashbook account; the driver-float costs are then paid from it.
+function AllocateFundsForm({
   tripId,
-  allocations,
-  costs,
   curOpts,
   fx,
-  canWrite,
   onChanged,
 }: {
   tripId: string | null;
-  allocations: TripAllocation[];
-  costs: TripCost[];
   curOpts: string[];
   fx: FxRate[];
-  canWrite: boolean;
   onChanged: () => Promise<void>;
 }) {
-  const statement = buildTripStatement(allocations, costs);
   const [amount, setAmount] = useState("");
   const [currency, setCurrency] = useState("USD");
   const [allocatedOn, setAllocatedOn] = useState(today(useCompanyTimeZone()));
@@ -914,149 +982,48 @@ function BalanceTab({
     await onChanged();
   }
 
-  async function handleDelete(id: string) {
-    if (!confirm("Remove this allocation?")) return;
-    const res = await fetch(`/api/trip-allocations/${id}`, { method: "DELETE" });
-    if (res.ok) {
-      toast.success("Allocation removed");
-      await onChanged();
-    }
-  }
-
   return (
-    <>
-      <div className="d-sec">
-        <div className="d-figs" style={{ marginTop: 0 }}>
-          <div><div className="k">Allocated</div><div className="v">{m2(statement.allocated)}</div></div>
-          <div><div className="k">Spent</div><div className="v">{m2(statement.spent)}</div></div>
-          <div>
-            <div className="k">{statement.balance < 0 ? "Overspent" : "Remaining"}</div>
-            <div className={"v " + (statement.balance < 0 ? "neg" : "pos")}>{m2(Math.abs(statement.balance))}</div>
-          </div>
-        </div>
-        {statement.allocated > 0 ? (
-          <div className="budget" aria-hidden="true">
-            <span className="budget-track">
-              <span
-                className={"budget-bar" + (statement.spent > statement.allocated ? " over" : statement.spent / statement.allocated >= 0.9 ? " near" : "")}
-                style={{ width: `${Math.min(100, (statement.spent / statement.allocated) * 100)}%` }}
-              />
-            </span>
-            <div className="budget-foot">
-              <span>{Math.round((statement.spent / statement.allocated) * 100)}% of the trip&apos;s funds spent</span>
-              <span>{m2(statement.spent)} of {m2(statement.allocated)}</span>
-            </div>
-          </div>
-        ) : null}
+    <form className="panel-body" onSubmit={handleSubmit}>
+      {error ? <div className="note bad">{error}</div> : null}
+      <div className="d-hint" style={{ marginBottom: 12 }}>
+        Money given to the trip, such as cash to the driver or a trip advance. Costs marked <i>driver float</i> are paid from it.
       </div>
-
-      {canWrite ? (
-        <form className="d-sec" onSubmit={handleSubmit}>
-          <h3>Allocate funds</h3>
-          {error ? <div className="note bad">{error}</div> : null}
-          <div className="row3">
-            <div className="field">
-              <label htmlFor="alAmt">Amount</label>
-              <input id="alAmt" type="number" inputMode="decimal" min="0" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} />
-            </div>
-            <div className="field">
-              <label htmlFor="alCur">Currency</label>
-              <select id="alCur" value={currency} onChange={(e) => setCurrency(e.target.value)}>
-                {curOpts.map((c) => <option key={c}>{c}</option>)}
-              </select>
-            </div>
-            <div className="field">
-              <label htmlFor="alDate">Date</label>
-              <input id="alDate" type="date" value={allocatedOn} onChange={(e) => setAllocatedOn(e.target.value)} />
-            </div>
-          </div>
-          <div className="row">
-            <div className="field">
-              <label htmlFor="alDesc">Description</label>
-              <input id="alDesc" type="text" placeholder="e.g. Trip budget, cash to driver" value={description} onChange={(e) => setDescription(e.target.value)} />
-            </div>
-            <div className="field">
-              <label htmlFor="alRef">Reference</label>
-              <input id="alRef" type="text" placeholder="e.g. M-Pesa code" value={reference} onChange={(e) => setReference(e.target.value)} />
-            </div>
-          </div>
-          <CashAccountField id="alAccount" direction="out" currency={currency} choice={cashAccount} />
-          {currency !== "USD" && Number.isFinite(amtNum) && amtNum > 0 ? (
-            <div className="d-hint" style={{ marginBottom: 10 }}>
-              {rateToUsd !== undefined ? `≈ ${m2(amtNum * rateToUsd)} at the rate on file` : `No exchange rate on file for ${currency}.`}
-            </div>
-          ) : null}
-          <button className="primary" type="submit" disabled={saving || !(amtNum > 0) || !allocatedOn}>
-            {saving ? "Saving…" : "Allocate funds"}
-          </button>
-        </form>
-      ) : null}
-
-      {statement.rows.length ? (
-        <div className="stmt-wrap">
-          {!allocations.length ? (
-            <div className="note warn" style={{ margin: "14px 18px 0" }}>
-              No funds allocated yet, so every cost shows as overspend until you record what was allocated.
-            </div>
-          ) : null}
-          <table className="stmt">
-            <thead>
-              <tr>
-                <th>Date</th>
-                <th>Entry</th>
-                <th className="num">Debit</th>
-                <th className="num">Credit</th>
-                <th className="num">Balance</th>
-                {canWrite ? <th aria-label="Actions" /> : null}
-              </tr>
-            </thead>
-            <tbody>
-              {statement.rows.map((r) => r.kind === "allocation" ? (
-                <tr key={"a" + r.allocation.id} className="alloc">
-                  <td className="mono">{r.date}</td>
-                  <td>
-                    <span className="pill violet">allocated</span>{" "}
-                    {r.allocation.description || "Funds allocated"}
-                    <div className="r-mono">
-                      {[r.allocation.currency !== "USD" ? m2(r.allocation.amount, r.allocation.currency) : null, r.allocation.reference].filter(Boolean).join(" · ")}
-                    </div>
-                  </td>
-                  <td className="num">{m2(r.debit)}</td>
-                  <td className="num" />
-                  <td className={"num" + (r.balance < 0 ? " neg" : "")}>{m2(r.balance)}</td>
-                  {canWrite ? <td><button className="x" onClick={() => handleDelete(r.allocation.id)}>✕</button></td> : null}
-                </tr>
-              ) : (
-                <tr key={"c" + r.cost.id}>
-                  <td className="mono">{r.date}</td>
-                  <td>
-                    {lab(r.cost.category)}{r.cost.description ? " — " + r.cost.description : ""}
-                    <div className="r-mono">
-                      {[r.cost.currency !== "USD" ? m2(r.cost.amount, r.cost.currency) : null, r.cost.paid_by ? "paid by " + lab(r.cost.paid_by) : null].filter(Boolean).join(" · ")}
-                    </div>
-                  </td>
-                  <td className="num" />
-                  <td className="num">{m2(r.credit)}</td>
-                  <td className={"num" + (r.balance < 0 ? " neg" : "")}>{m2(r.balance)}</td>
-                  {canWrite ? <td /> : null}
-                </tr>
-              ))}
-            </tbody>
-            <tfoot>
-              <tr>
-                <td colSpan={2}>Totals</td>
-                <td className="num">{m2(statement.allocated)}</td>
-                <td className="num">{m2(statement.spent)}</td>
-                <td className={"num" + (statement.balance < 0 ? " neg" : "")}>{m2(statement.balance)}</td>
-                {canWrite ? <td /> : null}
-              </tr>
-            </tfoot>
-          </table>
+      <div className="row">
+        <div className="field">
+          <label htmlFor="alAmt">Amount</label>
+          <input id="alAmt" type="number" inputMode="decimal" min="0" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} />
         </div>
-      ) : (
-        <div className="empty">Nothing allocated or spent on this trip yet.</div>
-      )}
-    </>
+        <div className="field">
+          <label htmlFor="alCur">Currency</label>
+          <select id="alCur" value={currency} onChange={(e) => setCurrency(e.target.value)}>
+            {curOpts.map((c) => <option key={c}>{c}</option>)}
+          </select>
+        </div>
+      </div>
+      <div className="field">
+        <label htmlFor="alDate">Date</label>
+        <input id="alDate" type="date" value={allocatedOn} onChange={(e) => setAllocatedOn(e.target.value)} />
+      </div>
+      <div className="row">
+        <div className="field">
+          <label htmlFor="alDesc">Description</label>
+          <input id="alDesc" type="text" placeholder="e.g. Cash to driver" value={description} onChange={(e) => setDescription(e.target.value)} />
+        </div>
+        <div className="field">
+          <label htmlFor="alRef">Reference</label>
+          <input id="alRef" type="text" placeholder="e.g. M-Pesa code" value={reference} onChange={(e) => setReference(e.target.value)} />
+        </div>
+      </div>
+      <CashAccountField id="alAccount" direction="out" currency={currency} choice={cashAccount} />
+      {currency !== "USD" && Number.isFinite(amtNum) && amtNum > 0 ? (
+        <div className="d-hint" style={{ marginBottom: 10 }}>
+          {rateToUsd !== undefined ? `≈ ${m2(amtNum * rateToUsd)} at the rate on file` : `No exchange rate on file for ${currency}.`}
+        </div>
+      ) : null}
+      <button className="primary" type="submit" disabled={saving || !(amtNum > 0) || !allocatedOn}>
+        {saving ? "Saving…" : "Allocate funds"}
+      </button>
+    </form>
   );
 }
 

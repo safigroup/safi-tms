@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { allRows } from "@/lib/reports/rows";
 import { getAuthedCron } from "@/lib/auth/getAuthedCron";
 import { FX_FEED, fetchUnitsPerUsd } from "@/lib/fx/feed";
 import { REFRESH_AFTER_DAYS } from "@/lib/fx/schedule";
@@ -25,15 +26,14 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: ctx.reason }, { status: ctx.status });
   }
 
-  // Newest first, so if this ever outgrows one page of rows it's the old
-  // ones that drop off.
-  const { data: existing, error: existingError } = await ctx.admin
-    .from("fx_rates")
-    .select("org_id, currency, effective_on")
-    .neq("currency", "USD")
-    .order("effective_on", { ascending: false });
+  // Every company's rates, page by page: with many companies, or after the
+  // job has missed some days, the newest 1,000 rows alone could leave a
+  // currency out, and it would never be refreshed again.
+  const { rows: existing, error: existingError } = await allRows<{ org_id: string; currency: string; effective_on: string }>((lo, hi) =>
+    ctx.admin.from("fx_rates").select("org_id, currency, effective_on").neq("currency", "USD").order("effective_on", { ascending: false }).order("id").range(lo, hi),
+  );
   if (existingError) {
-    return NextResponse.json({ error: existingError.message }, { status: 500 });
+    return NextResponse.json({ error: existingError }, { status: 500 });
   }
 
   const latest = new Map<string, { org_id: string; currency: string; effective_on: string }>();

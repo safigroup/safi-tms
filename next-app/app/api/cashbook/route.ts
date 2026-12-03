@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { allRows } from "@/lib/reports/rows";
 import { getAuthedOrgContext } from "@/lib/auth/getAuthedOrgContext";
 import { CAN_USE_CASHBOOK } from "@/lib/auth/permissions";
 import { TRANSFER_CATEGORY } from "@/lib/cashbook/categories";
@@ -23,7 +24,8 @@ export async function GET() {
       .eq("org_id", ctx.orgId)
       .order("name"),
     ctx.admin.from("cash_account_balances").select("account_id, balance").eq("org_id", ctx.orgId),
-    ctx.admin.from("fx_rates").select("currency").eq("org_id", ctx.orgId),
+    // Every currency with a rate on file, however many rates there are.
+    allRows<{ currency: string }>((lo, hi) => ctx.admin.from("fx_rates").select("currency").eq("org_id", ctx.orgId).order("id").range(lo, hi)),
     ctx.admin
       .from("cash_transactions")
       .select("direction, category")
@@ -32,13 +34,13 @@ export async function GET() {
       .order("created_at", { ascending: false })
       .limit(1000),
   ]);
-  const failed = accounts.error ?? balances.error ?? fx.error ?? used.error;
+  const failed = accounts.error?.message ?? balances.error?.message ?? fx.error ?? used.error?.message;
   if (failed) {
-    return NextResponse.json({ error: failed.message }, { status: 400 });
+    return NextResponse.json({ error: failed }, { status: 400 });
   }
 
   const balanceById = new Map((balances.data ?? []).map((b) => [b.account_id, Number(b.balance)]));
-  const currencies = Array.from(new Set(["USD", ...(fx.data ?? []).map((r) => r.currency)])).sort();
+  const currencies = Array.from(new Set(["USD", ...fx.rows.map((r) => r.currency)])).sort();
   const usedCategories = { in: new Set<string>(), out: new Set<string>() };
   for (const t of used.data ?? []) usedCategories[t.direction as "in" | "out"].add(t.category);
 

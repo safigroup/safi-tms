@@ -1,4 +1,5 @@
 import "server-only";
+import { allRows } from "@/lib/reports/rows";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CashAccount, CashEntry } from "@/lib/types";
 import type { FxRow } from "./summary";
@@ -21,10 +22,14 @@ export async function loadCashbook(admin: SupabaseClient, orgId: string, upTo: s
       .select("id, name, kind, currency, opening_balance, opening_date, is_active")
       .eq("org_id", orgId)
       .order("name"),
-    admin.from("fx_rates").select("currency, rate_to_usd, effective_on").eq("org_id", orgId),
+    // Every rate on file, not the first 1,000: a payment months back
+    // converts at the rate of its own day.
+    allRows<FxRow>((lo, hi) =>
+      admin.from("fx_rates").select("currency, rate_to_usd, effective_on").eq("org_id", orgId).order("effective_on", { ascending: false }).order("id").range(lo, hi),
+    ),
   ]);
   if (accounts.error) throw new Error(accounts.error.message);
-  if (rates.error) throw new Error(rates.error.message);
+  if (rates.error) throw new Error(rates.error);
 
   const entries: CashEntry[] = [];
   for (let from = 0; ; from += PAGE) {
@@ -42,5 +47,5 @@ export async function loadCashbook(admin: SupabaseClient, orgId: string, upTo: s
     if (!data || data.length < PAGE) break;
   }
 
-  return { accounts: (accounts.data ?? []) as CashAccount[], entries, rates: (rates.data ?? []) as FxRow[] };
+  return { accounts: (accounts.data ?? []) as CashAccount[], entries, rates: rates.rows };
 }

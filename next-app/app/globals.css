@@ -5169,6 +5169,86 @@ ul.list li.feed-row {
   gap: 2px
 }
 
+/* the Docket's costs grouped by day or by route (lib/trips/legs.ts) */
+.cost-views {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--rule-soft)
+}
+
+.cost-views .sort-chips {
+  flex-wrap: wrap
+}
+
+ul.list li.feed-group {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px 16px;
+  padding: 14px 18px 10px;
+  background: var(--ground);
+  border-top: 1px solid var(--rule);
+  cursor: default
+}
+
+ul.list li.feed-group:first-child {
+  border-top: none
+}
+
+.feed-group > div:first-child {
+  display: grid;
+  gap: 2px;
+  min-width: 0
+}
+
+.feed-group b {
+  font-family: var(--cond);
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--ink)
+}
+
+.feed-group span {
+  font-size: 12px;
+  color: var(--ink-soft)
+}
+
+.feed-group.border > div:first-child b::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 8px;
+  border-radius: 50%;
+  border: 2px solid var(--waiting);
+  vertical-align: 1px
+}
+
+.feed-group.unplaced b,
+.feed-group.unplaced span {
+  color: var(--waiting)
+}
+
+.feed-group.none {
+  opacity: .7
+}
+
+.feed-group-amt {
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+  flex: none
+}
+
+.feed-group-amt b {
+  font-family: var(--mono);
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums
+}
+
 .feed-total {
   display: flex;
   justify-content: space-between;

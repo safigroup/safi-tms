@@ -1,17 +1,18 @@
 "use client";
 
 import { bootstrapProblem, useBootstrap } from "@/lib/components/Bootstrap";
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { Fragment, useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { m2, lab, today } from "@/lib/format";
+import { dayIn, durationLabel, m2, lab, today } from "@/lib/format";
 import { prepareFile } from "@/lib/imagePrep";
 import { saveCostDraft, loadCostDraft, clearCostDraft, type CostDraft } from "@/lib/costDraft";
-import { PageLoading } from "@/lib/components/Loading";
+import { LoadingRows, PageLoading } from "@/lib/components/Loading";
 import { TripLedgerBody } from "@/lib/components/TripLedgerBody";
 import type { PrintLang } from "@/lib/print/translations";
-import type { AuditLogEntry, BootstrapPayload, BoardTrip, FxRate, TripAllocation, TripCost, TripDocument } from "@/lib/types";
+import type { AuditLogEntry, BootstrapPayload, BoardTrip, FxRate, TripAllocation, TripCost, TripDocument, TripEvent } from "@/lib/types";
+import { costsByDay, costsByLeg, type LegGroup } from "@/lib/trips/legs";
 import { buildTripStatement } from "@/lib/tripStatement";
 import { useCompanyTimeZone } from "@/lib/components/CompanyTimeZone";
 import { CashAccountField, useCashAccountChoice } from "@/lib/components/CashAccountField";
@@ -48,6 +49,69 @@ const emptyDraft = (timeZone: string): CostDraft => ({ cat: CATS[0], amt: "", cu
 const CAN_MANAGE_TRIPS = ["owner", "admin", "ops"];
 const CAN_OVERRIDE_RECORDS = ["owner", "admin"];
 
+type CostView = "latest" | "day" | "route";
+const COST_VIEW_KEY = "safi:docket-costs";
+const COST_VIEWS: { key: CostView; label: string; title: string }[] = [
+  { key: "latest", label: "Latest first", title: "Every cost and allocation as logged, newest first." },
+  { key: "day", label: "By day", title: "The trip's costs under the day each was paid, oldest first, with a total for each day." },
+  { key: "route", label: "By route", title: "The trip's costs under each stretch of road and each border, in route order, with a total for each." },
+];
+
+// "Thu 20 Nov 2026" and "Thu 20 Nov", from YYYY-MM-DD.
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const shortDay = (iso: string) => {
+  const [y, m, d] = iso.split("-").map(Number);
+  return `${WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]} ${d} ${MONTHS[m - 1]}`;
+};
+const longDay = (iso: string) => `${shortDay(iso)} ${iso.slice(0, 4)}`;
+const shareOf = (part: number, whole: number) => (whole > 0 ? `${Math.round((part / whole) * 100)}% of costs` : "");
+
+// The route view: each stretch of road and each border in route order,
+// with when the truck was there, its costs and their total; the drive back
+// and anything not placed after.
+function RouteGroups({ groups, total, timeZone, costRow }: { groups: LegGroup[]; total: number; timeZone: string; costRow: (c: TripCost) => ReactNode }) {
+  const day = dayIn(timeZone);
+  const clock = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone });
+  const when = (g: LegGroup) => {
+    const l = g.leg;
+    if (l.kind === "border") {
+      if (!l.arrivedAt) return "No border times logged";
+      const a = day(l.arrivedAt);
+      const c = l.clearedAt ? day(l.clearedAt) : null;
+      const span = c && c !== a ? `${shortDay(a)} ${clock(l.arrivedAt)} → ${shortDay(c)} ${clock(l.clearedAt!)}` : `${shortDay(a)} ${clock(l.arrivedAt)}${l.clearedAt && l.clearedAt !== l.arrivedAt ? ` → ${clock(l.clearedAt)}` : ""}`;
+      const waited = l.clearedAt && l.clearedAt !== l.arrivedAt ? ` · ${durationLabel(new Date(l.clearedAt).getTime() - new Date(l.arrivedAt).getTime())} at the border` : "";
+      return span + waited;
+    }
+    if (l.kind === "road") {
+      if (l.fromDay && l.toDay) return l.fromDay === l.toDay ? shortDay(l.fromDay) : `${shortDay(l.fromDay)} → ${shortDay(l.toDay)}`;
+      if (l.fromDay) return `from ${shortDay(l.fromDay)}`;
+      return "";
+    }
+    if (l.kind === "unplaced") return "No border times logged where they'd be needed, and no place on the route named";
+    return "";
+  };
+  return (
+    <ul className="list">
+      {groups.map((g) => (
+        <Fragment key={g.leg.key}>
+          <li className={"feed-group " + g.leg.kind + (g.costs.length ? "" : " none")}>
+            <div>
+              <b>{g.leg.title}</b>
+              <span>{[when(g), g.costs.length ? `${g.costs.length} cost${g.costs.length === 1 ? "" : "s"}` : "no costs"].filter(Boolean).join(" · ")}</span>
+            </div>
+            <div className="feed-group-amt">
+              <b>{g.costs.length ? m2(g.totalUsd) : "—"}</b>
+              <span>{g.costs.length ? shareOf(g.totalUsd, total) : ""}</span>
+            </div>
+          </li>
+          {g.costs.map((x) => costRow(x.cost))}
+        </Fragment>
+      ))}
+    </ul>
+  );
+}
+
 export default function DocketPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -62,6 +126,18 @@ export default function DocketPage() {
   const [allocations, setAllocations] = useState<TripAllocation[]>([]);
   const [documents, setDocuments] = useState<TripDocument[]>([]);
   const [tab, setTab] = useState<"costs" | "docs">("costs");
+  // How the costs are listed: as logged (newest first), by day, or by
+  // where on the route they were paid. Remembered in this browser.
+  const [costView, setCostView] = useState<CostView>(() => {
+    try {
+      const saved = localStorage.getItem(COST_VIEW_KEY);
+      return COST_VIEWS.some((v) => v.key === saved) ? (saved as CostView) : "latest";
+    } catch {
+      return "latest";
+    }
+  });
+  // The open trip's history (its border times), for the route view.
+  const [history, setHistory] = useState<{ tripId: string; events: TripEvent[] | null } | null>(null);
   const [sideMode, setSideMode] = useState<"cost" | "funds">("cost");
   const timeZone = useCompanyTimeZone();
   const [draft, setDraft] = useState<CostDraft>(() => emptyDraft(timeZone));
@@ -85,6 +161,29 @@ export default function DocketPage() {
   useEffect(() => {
     if (printJob) window.print();
   }, [printJob]);
+
+  function pickCostView(v: CostView) {
+    setCostView(v);
+    try {
+      localStorage.setItem(COST_VIEW_KEY, v);
+    } catch {
+      // not remembered; the choice still applies
+    }
+  }
+
+  // The border times behind the route view, read once per trip when it's
+  // shown. An answer for a trip no longer open is dropped.
+  const historyFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (costView !== "route" || !tripId || historyFor.current === tripId) return;
+    historyFor.current = tripId;
+    const id = tripId;
+    const keep = (events: TripEvent[]) => { if (historyFor.current === id) setHistory({ tripId: id, events }); };
+    fetch(`/api/trips/${id}/events`)
+      .then((r) => (r.ok ? r.json() : { events: [] }))
+      .then((b: { events?: TripEvent[] }) => keep(b.events ?? []))
+      .catch(() => keep([]));
+  }, [costView, tripId]);
 
   // Defaults to French for a DRC customer (country "CD") -- still just
   // a default, overridable with the EN/FR toggle before printing. Reset
@@ -305,6 +404,42 @@ export default function DocketPage() {
     window.open(url, "_blank", "noopener");
   }
 
+  // One cost as it was paid -- what, where, in the currency paid -- and
+  // what it came to in dollars. The same row in every view of the list.
+  const costRow = (c: TripCost) => (
+    <li key={c.id} className="feed-row">
+      {canWrite ? (
+        <input
+          type="checkbox"
+          checked={selectedCostIds.has(c.id)}
+          onChange={() => toggleCostSelected(c.id)}
+          aria-label={`Select ${lab(c.category)} on ${c.incurred_on}`}
+        />
+      ) : <span />}
+      <div style={{ minWidth: 0 }}>
+        <div className="feed-what">
+          {lab(c.category).replace(/^./, (x) => x.toUpperCase())}{c.location ? " · " + c.location : ""}
+          {c.is_empty_return ? <span className="pill violet">empty return</span> : null}
+        </div>
+        {c.description ? <div className="feed-desc">{c.description}</div> : null}
+        <div className="r-mono">
+          {c.incurred_on}{c.paid_by ? " · " + (PAID_BY_LABEL[c.paid_by] ?? lab(c.paid_by)) : ""}{c.receipt_ref ? " · " + c.receipt_ref : ""}
+          {c.liters ? ` · ${c.liters} L @ ${c.price_per_liter}` : ""}
+          {c.receipt_path ? <> · <a href="#" onClick={(e) => { e.preventDefault(); openFile(c.id); }}>receipt</a></> : null}
+        </div>
+      </div>
+      <div className="feed-amt">
+        {c.currency !== "USD" ? <span className="feed-native">{m2(c.amount, c.currency)} →</span> : null}
+        <span className="feed-usd">{m2(c.amount_usd)}</span>
+      </div>
+      <div className="feed-acts">
+        {canOverride ? <button className="x" style={{ color: "var(--stamp)" }} title="Edit this cost" onClick={() => setEditingCostId(c.id)}>✎</button> : null}
+        {canWrite ? <button className="x" title="Delete this cost" onClick={() => handleDeleteCost(c.id)}>✕</button> : null}
+      </div>
+    </li>
+  );
+  const costsTotal = costs.reduce((s, c) => s + Number(c.amount_usd), 0);
+
   return (
     <>
       {bootstrapProblem(boot) || loadError ? <div className="note bad">{bootstrapProblem(boot) || loadError}</div> : null}
@@ -386,8 +521,39 @@ export default function DocketPage() {
               ) : null}
             </div>
           ) : null}
-          {/* Each cost as it was paid -- what, where, in the currency paid --
-              and what it came to in dollars, like the landing page's trip. */}
+          {costs.length ? (
+            <div className="cost-views">
+              <span className="r-min">Show</span>
+              <div className="sort-chips" role="group" aria-label="Show costs">
+                {COST_VIEWS.map((v) => (
+                  <button key={v.key} type="button" title={v.title} className={"chip" + (costView === v.key ? " on" : "")} aria-pressed={costView === v.key} onClick={() => pickCostView(v.key)}>{v.label}</button>
+                ))}
+              </div>
+            </div>
+          ) : null}
+          {costs.length && costView === "day" ? (
+            <ul className="list">
+              {costsByDay(costs).map((g) => (
+                <Fragment key={g.day}>
+                  <li className="feed-group">
+                    <div>
+                      <b>{longDay(g.day)}</b>
+                      <span>{g.costs.length} cost{g.costs.length === 1 ? "" : "s"}</span>
+                    </div>
+                    <div className="feed-group-amt">
+                      <b>{m2(g.totalUsd)}</b>
+                      <span>{shareOf(g.totalUsd, costsTotal)}</span>
+                    </div>
+                  </li>
+                  {g.costs.map(costRow)}
+                </Fragment>
+              ))}
+            </ul>
+          ) : costs.length && costView === "route" && trip ? (
+            history?.tripId === tripId && history.events ? (
+              <RouteGroups groups={costsByLeg(trip, costs, history.events, timeZone)} total={costsTotal} timeZone={timeZone} costRow={costRow} />
+            ) : <LoadingRows rows={5} />
+          ) : (
           <ul className="list">
             {feed.length ? feed.map((f) => f.kind === "allocation" ? (
               <li key={"a" + f.allocation.id} className="feed-row feed-alloc">
@@ -405,43 +571,21 @@ export default function DocketPage() {
                   {canWrite ? <button className="x" title="Remove this allocation" onClick={() => handleDeleteAllocation(f.allocation.id)}>✕</button> : null}
                 </div>
               </li>
-            ) : (() => { const c = f.cost; return (
-              <li key={c.id} className="feed-row">
-                {canWrite ? (
-                  <input
-                    type="checkbox"
-                    checked={selectedCostIds.has(c.id)}
-                    onChange={() => toggleCostSelected(c.id)}
-                    aria-label={`Select ${lab(c.category)} on ${c.incurred_on}`}
-                  />
-                ) : <span />}
-                <div style={{ minWidth: 0 }}>
-                  <div className="feed-what">
-                    {lab(c.category).replace(/^./, (x) => x.toUpperCase())}{c.location ? " · " + c.location : ""}
-                    {c.is_empty_return ? <span className="pill violet">empty return</span> : null}
-                  </div>
-                  {c.description ? <div className="feed-desc">{c.description}</div> : null}
-                  <div className="r-mono">
-                    {c.incurred_on}{c.paid_by ? " · " + (PAID_BY_LABEL[c.paid_by] ?? lab(c.paid_by)) : ""}{c.receipt_ref ? " · " + c.receipt_ref : ""}
-                    {c.liters ? ` · ${c.liters} L @ ${c.price_per_liter}` : ""}
-                    {c.receipt_path ? <> · <a href="#" onClick={(e) => { e.preventDefault(); openFile(c.id); }}>receipt</a></> : null}
-                  </div>
-                </div>
-                <div className="feed-amt">
-                  {c.currency !== "USD" ? <span className="feed-native">{m2(c.amount, c.currency)} →</span> : null}
-                  <span className="feed-usd">{m2(c.amount_usd)}</span>
-                </div>
-                <div className="feed-acts">
-                  {canOverride ? <button className="x" style={{ color: "var(--stamp)" }} title="Edit this cost" onClick={() => setEditingCostId(c.id)}>✎</button> : null}
-                  {canWrite ? <button className="x" title="Delete this cost" onClick={() => handleDeleteCost(c.id)}>✕</button> : null}
-                </div>
-              </li>
-            ); })()) : <li className="empty">No costs recorded on this trip yet.</li>}
+            ) : costRow(f.cost)) : <li className="empty">No costs recorded on this trip yet.</li>}
           </ul>
+          )}
+          {costs.length && costView !== "latest" ? (
+            <div className="panel-body bar-note">
+              {costView === "route"
+                ? "Each cost goes where the place on it says (a border on the route, the loading point, the destination); otherwise by its date against the border times in the trip's history. On the day a truck reaches or clears a border, border fees, clearing, duty and permits count as at the border, anything else as on the road. "
+                : ""}
+              Funds allocated to the trip show under Latest first.
+            </div>
+          ) : null}
           {costs.length ? (
             <div className="feed-total">
               <span>{costs.length} cost{costs.length === 1 ? "" : "s"} logged</span>
-              <b>{m2(costs.reduce((s, c) => s + Number(c.amount_usd), 0))}</b>
+              <b>{m2(costsTotal)}</b>
             </div>
           ) : null}
           </>

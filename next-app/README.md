@@ -109,6 +109,10 @@ Trailers move between trucks, so each trip records its own (`trips.trailer_reg`,
 
 `trip_board` also carries the route's `origin` and `destination` for the printed reports' "From → To".
 
+## Cost docket views
+
+The trip's costs list three ways, the choice remembered in the browser: **Latest first** (every cost and allocation as logged), **By day** (each day's costs and total, oldest first) and **By route** (`lib/trips/legs.ts`): each stretch of road between borders, the time at each border and the drive back empty, in route order, with when the truck was there and each one's total, e.g. *Dar es Salaam → Tunduma · At Tunduma / Nakonde · Nakonde → Kasumbalesa · At Kasumbalesa · Kasumbalesa → Lubumbashi · Driving back empty*. A cost goes, in order: to the drive back when logged as an empty return; to the border, loading point or destination its location names (either side of a border counts, and a place that names two of them is decided by date); otherwise by its date against the border arrivals and clearances in the trip's history, where on the day a truck reaches or clears a border, border fees, clearing, duty and permits count as at the border and anything else as on the road. What can't be placed (no border times logged where they'd be needed) is listed as not placed. Nothing is stored: the grouping is worked out each time, so correcting a border time on the Board or a cost's location moves the cost.
+
 ## Truck report
 
 `/reports` is one truck's report for a period, written so it can be read without an accounting background. `GET /api/reports/trucks/[id]` returns the period's figures plus what they're compared with; the page and its printout only arrange them.

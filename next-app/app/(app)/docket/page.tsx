@@ -148,7 +148,9 @@ export default function DocketPage() {
   const [formNote, setFormNote] = useState<string | null>(null);
   const [editingCostId, setEditingCostId] = useState<string | null>(null);
   const [selectedCostIds, setSelectedCostIds] = useState<Set<string>>(new Set());
-  const [printJob, setPrintJob] = useState<{ trip: BoardTrip; costs: TripCost[]; allocations: TripAllocation[]; lang: PrintLang } | null>(null);
+  // The ledger to print, laid out as the costs are shown (Show).
+  const [printJob, setPrintJob] = useState<{ trip: BoardTrip; costs: TripCost[]; allocations: TripAllocation[]; lang: PrintLang; group?: "day" | "route"; events?: TripEvent[] } | null>(null);
+  const [preparingPrint, setPreparingPrint] = useState(false);
   const [printLang, setPrintLang] = useState<PrintLang>("en");
   // Only money the company paid goes in a cashbook account; a driver-float
   // cost was already counted when the trip's funds were allocated.
@@ -162,6 +164,28 @@ export default function DocketPage() {
   useEffect(() => {
     if (printJob) window.print();
   }, [printJob]);
+
+  // Print the ledger the way the costs are shown. By route needs the
+  // trip's border times: the ones on screen, else read now.
+  async function printLedger() {
+    if (!trip || preparingPrint) return;
+    const base = { trip, costs, allocations, lang: printLang };
+    if (costView === "latest") return setPrintJob(base);
+    if (costView === "day") return setPrintJob({ ...base, group: "day" });
+    let events = history?.tripId === trip.trip_id ? history.events : null;
+    if (!events) {
+      setPreparingPrint(true);
+      const res = await fetch(`/api/trips/${trip.trip_id}/events`).catch(() => null);
+      const body = res?.ok ? await res.json().catch(() => null) : null;
+      setPreparingPrint(false);
+      if (!body) {
+        toast.error("Couldn't read the trip's border times to print it by route. Try again, or print it latest first.");
+        return;
+      }
+      events = body.events ?? [];
+    }
+    setPrintJob({ ...base, group: "route", events: events ?? [] });
+  }
 
   function pickCostView(v: CostView) {
     setCostView(v);
@@ -463,7 +487,7 @@ export default function DocketPage() {
             <div className="ops-actions">
               <button type="button" className={"chip" + (printLang === "en" ? " on" : "")} aria-pressed={printLang === "en"} onClick={() => setPrintLang("en")}>EN</button>
               <button type="button" className={"chip" + (printLang === "fr" ? " on" : "")} aria-pressed={printLang === "fr"} onClick={() => setPrintLang("fr")}>FR</button>
-              <button type="button" className="act" onClick={() => setPrintJob({ trip, costs, allocations, lang: printLang })}>Print ledger</button>
+              <button type="button" className="act" disabled={preparingPrint} onClick={printLedger} title="Prints the costs as they're shown: latest first, by day or by route">{preparingPrint ? "Preparing…" : "Print ledger"}</button>
             </div>
           ) : null}
         </div>
@@ -736,7 +760,7 @@ export default function DocketPage() {
           }}
         />
       ) : null}
-      {printJob ? <LedgerPrintSheet trip={printJob.trip} costs={printJob.costs} allocations={printJob.allocations} lang={printJob.lang} onDone={() => setPrintJob(null)} /> : null}
+      {printJob ? <LedgerPrintSheet trip={printJob.trip} costs={printJob.costs} allocations={printJob.allocations} lang={printJob.lang} group={printJob.group} events={printJob.events} onDone={() => setPrintJob(null)} /> : null}
     </>
   );
 }
@@ -746,12 +770,16 @@ function LedgerPrintSheet({
   costs,
   allocations,
   lang,
+  group,
+  events,
   onDone,
 }: {
   trip: BoardTrip;
   costs: TripCost[];
   allocations: TripAllocation[];
   lang: PrintLang;
+  group?: "day" | "route";
+  events?: TripEvent[];
   onDone: () => void;
 }) {
   useEffect(() => {
@@ -761,7 +789,7 @@ function LedgerPrintSheet({
   }, [onDone]);
 
   return createPortal(
-    <div id="sheet"><TripLedgerBody trip={trip} costs={costs} allocations={allocations} lang={lang} /></div>,
+    <div id="sheet"><TripLedgerBody trip={trip} costs={costs} allocations={allocations} lang={lang} group={group} events={events} /></div>,
     document.body,
   );
 }

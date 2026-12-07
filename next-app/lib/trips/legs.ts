@@ -29,6 +29,10 @@ export type Leg = {
   key: string;
   kind: LegKind;
   title: string;
+  // The places behind the title: a stretch's two ends, or the border.
+  from?: string;
+  to?: string;
+  place?: string;
   // For a border: when the truck arrived and cleared (ISO), when logged.
   arrivedAt?: string | null;
   clearedAt?: string | null;
@@ -94,10 +98,12 @@ export function routeLegs(trip: BoardTrip, events: Pick<TripEvent, "event_type" 
       key: `road${i}`,
       kind: "road",
       title: `${from} → ${to}`,
+      from,
+      to,
       fromDay: prev ? (prev.clearedAt ? day(prev.clearedAt) : null) : departed ? day(departed.occurred_at) : trip.actual_load_date,
       toDay: next ? (next.arrivedAt ? day(next.arrivedAt) : null) : delivered ? day(delivered) : null,
     });
-    if (next) legs.push({ key: `border${i}`, kind: "border", title: `At ${next.name}`, arrivedAt: next.arrivedAt, clearedAt: next.clearedAt });
+    if (next) legs.push({ key: `border${i}`, kind: "border", title: `At ${next.name}`, place: next.name, arrivedAt: next.arrivedAt, clearedAt: next.clearedAt });
   }
   return legs;
 }

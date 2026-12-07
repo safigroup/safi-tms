@@ -5169,6 +5169,195 @@ ul.list li.feed-row {
   gap: 2px
 }
 
+/* the Docket's "From past trips" (app/(app)/docket/recall.tsx) */
+.recall-top {
+  display: grid;
+  gap: 10px;
+  padding-bottom: 8px
+}
+
+.recall-top .field {
+  margin-bottom: 0
+}
+
+.recall-all {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--ink-soft);
+  cursor: pointer
+}
+
+.recall-lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 620px;
+  overflow-y: auto;
+  border-top: 1px solid var(--rule-soft);
+  border-bottom: 1px solid var(--rule-soft)
+}
+
+.recall-leg {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 8px 18px;
+  background: var(--ground);
+  border-bottom: 1px solid var(--rule-soft);
+  font-family: var(--cond);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink)
+}
+
+.recall-line {
+  display: grid;
+  gap: 6px;
+  padding: 11px 18px;
+  border-bottom: 1px solid var(--rule-soft)
+}
+
+.recall-line:not(.on) {
+  opacity: .62
+}
+
+.recall-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  cursor: pointer
+}
+
+.recall-head input {
+  margin-top: 3px
+}
+
+.recall-head b {
+  font-size: 13.5px;
+  font-weight: 600;
+  margin-right: 6px
+}
+
+.recall-head .pill {
+  margin-right: 4px
+}
+
+.recall-was,
+.recall-hint {
+  padding-left: 25px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums
+}
+
+.recall-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(64px, .62fr) minmax(0, 1.4fr);
+  gap: 8px;
+  padding-left: 25px
+}
+
+.recall-fields.more {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr)
+}
+
+.recall-fields label {
+  display: grid;
+  gap: 3px;
+  min-width: 0
+}
+
+.recall-fields label.wide {
+  grid-column: 1 / -1
+}
+
+.recall-fields label > span {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--ink-soft)
+}
+
+.recall-fields input,
+.recall-fields select {
+  width: 100%;
+  min-width: 0;
+  padding: 7px 9px;
+  font-size: 13px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sm);
+  background: var(--field-bg);
+  color: var(--ink)
+}
+
+.recall-fields input[readonly] {
+  background: var(--ground);
+  color: var(--ink-soft)
+}
+
+.recall-fields label.check {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  color: var(--ink-soft);
+  align-self: end;
+  padding-bottom: 8px
+}
+
+.recall-fields label.check input {
+  width: auto
+}
+
+.recall-more {
+  justify-self: start;
+  margin-left: 25px;
+  padding: 0;
+  border: none;
+  background: none;
+  font-size: 12px;
+  color: var(--stamp);
+  cursor: pointer
+}
+
+.recall-more:hover {
+  text-decoration: underline
+}
+
+.recall-foot {
+  display: grid;
+  gap: 10px
+}
+
+.recall-foot .note {
+  margin-bottom: 0
+}
+
+.recall-acct .field {
+  margin-bottom: 0
+}
+
+.recall-acct-cur {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+  margin-bottom: 4px
+}
+
+@media(max-width:480px) {
+  .recall-fields {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr)
+  }
+
+  .recall-fields label:last-child:nth-child(3) {
+    grid-column: 1 / -1
+  }
+}
+
 /* the Docket's costs grouped by day or by route (lib/trips/legs.ts) */
 .cost-views {
   display: flex;

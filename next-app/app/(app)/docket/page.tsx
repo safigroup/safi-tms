@@ -13,6 +13,7 @@ import { TripLedgerBody } from "@/lib/components/TripLedgerBody";
 import type { PrintLang } from "@/lib/print/translations";
 import type { AuditLogEntry, BootstrapPayload, BoardTrip, FxRate, TripAllocation, TripCost, TripDocument, TripEvent } from "@/lib/types";
 import { costsByDay, costsByLeg, type LegGroup } from "@/lib/trips/legs";
+import { RecallPanel } from "./recall";
 import { buildTripStatement } from "@/lib/tripStatement";
 import { useCompanyTimeZone } from "@/lib/components/CompanyTimeZone";
 import { CashAccountField, useCashAccountChoice } from "@/lib/components/CashAccountField";
@@ -138,7 +139,7 @@ export default function DocketPage() {
   });
   // The open trip's history (its border times), for the route view.
   const [history, setHistory] = useState<{ tripId: string; events: TripEvent[] | null } | null>(null);
-  const [sideMode, setSideMode] = useState<"cost" | "funds">("cost");
+  const [sideMode, setSideMode] = useState<"cost" | "funds" | "recall">("cost");
   const timeZone = useCompanyTimeZone();
   const [draft, setDraft] = useState<CostDraft>(() => emptyDraft(timeZone));
   const [restoredNote, setRestoredNote] = useState(false);
@@ -606,12 +607,23 @@ export default function DocketPage() {
           <div className="tabs">
             <button type="button" className={sideMode === "cost" ? "on" : ""} onClick={() => setSideMode("cost")}>Record a cost</button>
             <button type="button" className={sideMode === "funds" ? "on" : ""} onClick={() => setSideMode("funds")}>Allocate funds</button>
+            {trip ? <button type="button" className={sideMode === "recall" ? "on" : ""} onClick={() => setSideMode("recall")} title="An earlier trip's costs on the same route and border crossing, to change and add">From past trips</button> : null}
           </div>
         ) : (
           <div className="panel-head"><h2>Record a cost</h2></div>
         )}
         {!canWrite ? (
           <div className="empty">You have read-only access to this section.</div>
+        ) : sideMode === "recall" && trip ? (
+          <RecallPanel
+            key={trip.trip_id}
+            trip={trip}
+            existing={costs}
+            fx={data.fx}
+            curOpts={curOpts}
+            timeZone={timeZone}
+            onSaved={async () => { if (tripId) { await loadDetail(tripId); await loadBootstrap(); } }}
+          />
         ) : sideMode === "funds" ? (
           <AllocateFundsForm
             key={tripId ?? ""}

@@ -1,4 +1,5 @@
 import { dayIn } from "@/lib/format";
+import { t, type PrintLang } from "@/lib/print/translations";
 import { borderCrossings, samePlace } from "./timeline";
 import type { BoardTrip, TripCost, TripEvent } from "@/lib/types";
 
@@ -160,7 +161,7 @@ export function placeCost(
 // Every cost of a trip under the stretch of route it was paid on, in route
 // order; the drive back and anything not placed come last. Empty groups
 // are kept for the road and borders, so the route reads end to end.
-export function costsByLeg(trip: BoardTrip, costs: TripCost[], events: TripEvent[], timeZone: string): LegGroup[] {
+export function costsByLeg(trip: BoardTrip, costs: TripCost[], events: Pick<TripEvent, "event_type" | "location" | "occurred_at" | "to_status" | "from_status">[], timeZone: string): LegGroup[] {
   const legs = routeLegs(trip, events, timeZone);
   const groups = new Map<string, LegGroup>(legs.map((leg) => [leg.key, { leg, costs: [], totalUsd: 0 }]));
   const extra: Record<"return" | "unplaced", Leg> = {
@@ -177,6 +178,14 @@ export function costsByLeg(trip: BoardTrip, costs: TripCost[], events: TripEvent
   }
   const order = [...legs.map((l) => l.key), "return", "unplaced"];
   return order.map((k) => groups.get(k)).filter((g): g is LegGroup => !!g);
+}
+
+// A stretch's heading in a printout's or workbook's language: the place
+// names as they are, the words around them translated.
+export function legTitle(leg: Leg, lang: PrintLang) {
+  if (leg.kind === "road") return `${leg.from ?? ""} → ${leg.to ?? ""}`;
+  if (leg.kind === "border") return `${t(lang, "at_place")} ${leg.place ?? ""}`;
+  return t(lang, leg.kind === "return" ? "back_empty" : "not_placed");
 }
 
 export type DayGroup = { day: string; costs: TripCost[]; totalUsd: number };

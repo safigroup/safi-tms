@@ -69,6 +69,22 @@ const STRINGS: Record<string, { en: string; fr: string }> = {
   empty_return_tag: { en: "Empty return", fr: "Retour à vide" },
   empty_return_total: { en: "Of which, empty return legs", fr: "Dont retours à vide" },
 
+  // the ledger by day or by route (Cost docket -> Show)
+  along_route: { en: "Along the route", fr: "Le long de l'itinéraire" },
+  stretch: { en: "Stretch", fr: "Tronçon" },
+  when: { en: "When", fr: "Dates" },
+  costs_count: { en: "Costs", fr: "Coûts" },
+  share: { en: "Share", fr: "Part" },
+  at_place: { en: "At", fr: "À" },
+  back_empty: { en: "Driving back empty", fr: "Retour à vide" },
+  not_placed: { en: "Not placed on the route", fr: "Non placé sur l'itinéraire" },
+  no_border_times: { en: "No border times logged", fr: "Heures de frontière non saisies" },
+  at_the_border: { en: "at the border", fr: "à la frontière" },
+  route_basis: {
+    en: "Each cost is placed by the place named on it (a border on the route, the loading point or the destination), otherwise by its date against the border times logged for the trip.",
+    fr: "Chaque coût est placé selon le lieu indiqué (une frontière de l'itinéraire, le lieu de chargement ou la destination), sinon selon sa date par rapport aux heures de frontière saisies pour le voyage.",
+  },
+
   // trip funds statement: money allocated to the trip against every trip cost
   balance_statement: { en: "Trip funds statement", fr: "Relevé des fonds du voyage" },
   funds_note: {

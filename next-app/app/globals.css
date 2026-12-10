@@ -3603,6 +3603,36 @@ table.sum-table tr.sum-total td {
   break-inside: avoid
 }
 
+/* the ledger by day or by route: a heading row with its subtotal, and the
+   summary along the route above it */
+#sheet table.lt tr.lt-group td {
+  padding-top: 10px;
+  border-top: 1.5px solid #141E19;
+  border-bottom: 1px solid #bbb;
+  font-weight: 600;
+  break-after: avoid
+}
+
+#sheet table.lt tr.lt-group td span {
+  font-weight: 400;
+  color: #555
+}
+
+#sheet table.lt-route tr.lt-none td {
+  color: #888
+}
+
+#sheet .lt-note {
+  margin: 6px 0 0;
+  font-size: 10px;
+  line-height: 1.45;
+  color: #555
+}
+
+#sheet .sec-title.lt-first {
+  margin-top: 18px
+}
+
 #sheet .ih.slim {
   align-items: baseline;
   border-bottom-width: 1px;

@@ -3,7 +3,7 @@ import { dayIn, m2, n2, today } from "@/lib/format";
 import { Letterhead, useCompany } from "@/lib/components/Company";
 import { t, catLabel, printDate, printSpan, statusLabel, type PrintLang } from "@/lib/print/translations";
 import type { BoardTrip, TripAllocation, TripCost, TripEvent } from "@/lib/types";
-import { costsByDay, costsByLeg, type Leg, type LegGroup } from "@/lib/trips/legs";
+import { costsByDay, costsByLeg, legTitle, type LegGroup } from "@/lib/trips/legs";
 import { buildTripStatement } from "@/lib/tripStatement";
 import { useCompanyTimeZone } from "@/lib/components/CompanyTimeZone";
 
@@ -17,14 +17,6 @@ import { useCompanyTimeZone } from "@/lib/components/CompanyTimeZone";
 // as entered, in whatever language they were written.
 // `slim` swaps the full letterhead for one line: inside a truck report the
 // letterhead is already on its first page.
-// A stretch's heading in the printout's language: the place names as they
-// are, the words around them translated.
-function legTitle(leg: Leg, lang: PrintLang) {
-  if (leg.kind === "road") return `${leg.from ?? ""} → ${leg.to ?? ""}`;
-  if (leg.kind === "border") return `${t(lang, "at_place")} ${leg.place ?? ""}`;
-  return t(lang, leg.kind === "return" ? "back_empty" : "not_placed");
-}
-
 // "1 cost", "3 costs"; "1 coût", "3 coûts".
 const costCount = (n: number, lang: PrintLang) => (lang === "fr" ? `${n} ${n <= 1 ? "coût" : "coûts"}` : `${n} ${n === 1 ? "cost" : "costs"}`);
 

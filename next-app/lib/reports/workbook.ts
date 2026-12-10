@@ -1,16 +1,19 @@
 import "server-only";
 import writeXlsxFile, { type Cell, type Row } from "write-excel-file/node";
 import { dayIn } from "@/lib/format";
-import { catLabel, printSpan, statusLabel, type PrintLang } from "@/lib/print/translations";
+import { catLabel, printDate, printSpan, statusLabel, t as label, type PrintLang } from "@/lib/print/translations";
 import { CAPITAL_CATEGORIES, NON_CASH_CATEGORIES } from "@/lib/trucks/costs";
+import { costsByLeg, legTitle } from "@/lib/trips/legs";
 import { collectionFigures, tripDays, unitFigures } from "./detail";
 import type { CompareCost, CompareTrip } from "./compare";
-import type { CompareReport, TruckReport } from "@/lib/types";
+import type { CompareReport, TripEvent, TruckReport, TruckReportTrip } from "@/lib/types";
 
 // The Reports page's period as an Excel workbook: every truck, route and
 // customer side by side (lib/reports/compare.ts, the figures on screen),
 // then every trip and every truck cost behind them. From one truck's
-// report, the same sheets for that truck alone. English or French.
+// report, the same sheets for that truck alone, with its report page as
+// numbers first (Summary) and every trip's ledger (Trip ledgers). English
+// or French.
 //
 // The three report sheets open with a title and the period, and keep their
 // sums live: each row's profit or left over and the total row are
@@ -66,6 +69,11 @@ const num = (value: number | null | undefined, format = MONEY): Cell => (value =
 const int = (value: number | null | undefined): Cell => (value === null || value === undefined ? null : { value, type: Number, format: PLAIN });
 const txt = (value: string | null | undefined): Cell => (value ? { value } : null);
 const formula = (value: string, format = MONEY, total = false): Cell => ({ value, type: "Formula", format, ...(total ? TOTAL : {}) });
+// "closed" -> "Closed": status codes read as labels in a cell.
+const status = (lang: PrintLang, code: string) => {
+  const s = statusLabel(lang, code);
+  return s.charAt(0).toUpperCase() + s.slice(1);
+};
 const day = (iso: string | null | undefined): Cell => {
   if (!iso) return null;
   const [y, m, d] = iso.slice(0, 10).split("-").map(Number);
@@ -89,10 +97,13 @@ export async function buildReportsWorkbook(input: {
   // The truck it's narrowed to, if any.
   truck: string | null;
   // That truck's own report for the period (lib/reports/truckReport.ts),
-  // for the Summary sheet: the report page's figures as numbers.
+  // for the Summary sheet: the report page's figures as numbers. Loaded
+  // with its ledgers, for the Trip ledgers sheet.
   truckReport?: TruckReport | null;
+  // Those trips' histories, to place each cost on the route.
+  ledgerEvents?: LedgerEvent[];
 }): Promise<Buffer> {
-  const { report: c, trips, costs, lang, company, timeZone, truck, truckReport } = input;
+  const { report: c, trips, costs, lang, company, timeZone, truck, truckReport, ledgerEvents = [] } = input;
   const w = WORDS[lang];
   const yn = (b: boolean) => (b ? w.yes : w.no);
   const periodText = c.from && c.to
@@ -220,7 +231,7 @@ export async function buildReportsWorkbook(input: {
         { value: t.trip_no, fontWeight: "bold" },
         day(t.actual_load_date),
         day(t.actual_delivery_at ? deliveredOn(t.actual_delivery_at) : null),
-        txt(statusLabel(lang, t.status)),
+        txt(status(lang, t.status)),
         txt(t.fleet_no),
         txt(t.horse_reg),
         txt(t.trailer_reg),
@@ -267,12 +278,14 @@ export async function buildReportsWorkbook(input: {
 
   const widths = (n: number[]) => n.map((width) => ({ width }));
   const summary = truckReport ? summarySheet(truckReport, lang, company, periodText, c.today) : null;
+  const ledgers = truckReport ? ledgerSheet(truckReport.trips, ledgerEvents, lang, timeZone, `${company} — ${LEDGER[lang].title(truck ?? "")}`, `${w.period}: ${periodText}`) : null;
   return writeXlsxFile([
     ...(summary ? [{ sheet: SUMMARY[lang].sheet, data: summary, columns: widths([40, 16, 14, 12, 14]), stickyRowsCount: 0 }] : []),
     { sheet: w.sheets.trucks, data: truckRows, columns: widths([12, 13, 16, 10, 8, 10, 13, 13, 13, 13, 11, 11, 11, 13, 13, 13, 11, 11, 11]), stickyRowsCount: 5, stickyColumnsCount: 1 },
     { sheet: w.sheets.routes, data: routeRows, columns: widths([30, 22, 22, 10, 8, 8, 13, 13, 13, 13, 10, 10, 10, 13, 13, 13]), stickyRowsCount: 5, stickyColumnsCount: 1 },
     { sheet: w.sheets.customers, data: customerRows, columns: widths([34, 8, 13, 13, 13, 13, 13, 13, 13, 13, 10]), stickyRowsCount: 5, stickyColumnsCount: 1 },
     { sheet: w.sheets.trips, data: tripRows, columns: widths([16, 11, 11, 16, 9, 11, 12, 20, 30, 28, 20, 20, 9, 7, 8, 12, 12, 12, 12, 12, 12, 12, 11, 12]), stickyRowsCount: 1, stickyColumnsCount: 1 },
+    ...(ledgers ? [{ sheet: LEDGER[lang].sheet, data: ledgers, columns: widths([16, 11, 18, 40, 18, 30, 13, 9, 14, 13, 10, 14]), stickyRowsCount: 5, stickyColumnsCount: 1 }] : []),
     { sheet: w.sheets.costs, data: costRows, columns: widths([11, 9, 11, 16, 40, 9, 15, 13, 10, 14]), stickyRowsCount: 1 },
   ]).toBuffer();
 }
@@ -491,6 +504,134 @@ function summarySheet(r: TruckReport, lang: PrintLang, company: string, periodTe
       if (b.status === "reached") rows.push(line(S.reached, txt(b.reachedOn)));
       if (b.status === "projected") rows.push(line(S.expected, txt(b.projectedOn)));
     }
+  }
+  return rows;
+}
+
+// The Trip ledgers sheet of one truck's workbook: each trip's ledger as it
+// prints (TripLedgerBody) -- a heading with the trip's details, every cost
+// in the order it was paid, then its total, what it earned and what's
+// left; and, once money has been allocated to the trip, each allocation
+// and what's left from the funds against every cost on the trip. Each
+// cost also says where on the route it was paid, as the Cost docket's By
+// route view places it. The trip number is on every row, so filtering
+// column A leaves one trip's ledger; totals and what's left are formulas.
+export type LedgerEvent = Pick<TripEvent, "id" | "event_type" | "location" | "occurred_at" | "from_status" | "to_status"> & { trip_id: string };
+
+const LEDGER = {
+  en: {
+    sheet: "Trip ledgers",
+    title: (truck: string) => `Trip ledgers: ${truck}`,
+    note: "Each trip's costs as recorded, in the order they were paid, with their USD value at the rate on file. Part of the route is where the Cost docket's By route view places each cost (the location typed on it, or its date against the border times logged).",
+    head: ["Trip", "Date", "Type", "Description", "Place", "Part of the route", "Paid by", "Currency", "Amount", "USD", "Litres", "Receipt"],
+    noTrips: "No trips loaded in this period.",
+    leftFunds: "Left from the funds (below zero: over the funds)",
+    paidBy: { driver_float: "Driver float", office: "Office", agent: "Agent", card: "Card" } as Record<string, string>,
+  },
+  fr: {
+    sheet: "Registres de voyage",
+    title: (truck: string) => `Registres de voyage : ${truck}`,
+    note: "Les coûts de chaque voyage tels qu'enregistrés, dans l'ordre où ils ont été payés, avec leur valeur en USD au taux enregistré. Partie de l'itinéraire : là où la vue Par itinéraire du registre des coûts place chaque coût (le lieu saisi, ou sa date par rapport aux heures de frontière enregistrées).",
+    head: ["Voyage", "Date", "Type", "Libellé", "Lieu", "Partie de l'itinéraire", "Payé par", "Devise", "Montant", "USD", "Litres", "Reçu"],
+    noTrips: "Aucun voyage chargé sur cette période.",
+    leftFunds: "Reste sur les fonds (sous zéro : dépassement)",
+    paidBy: { driver_float: "Fonds du chauffeur", office: "Bureau", agent: "Agent", card: "Carte" } as Record<string, string>,
+  },
+} as const;
+
+function ledgerSheet(trips: TruckReportTrip[], events: LedgerEvent[], lang: PrintLang, timeZone: string, title: string, period: string): Row[] {
+  const L = LEDGER[lang];
+  const USD = 9;
+  const TITLE_FILL = { backgroundColor: "#F3F5F9", fontWeight: "bold" as const };
+  const rows: Row[] = [
+    [{ value: title, fontWeight: "bold", fontSize: 13 }],
+    [period],
+    [{ value: L.note, fontStyle: "italic" }],
+    [],
+    headRow(L.head, 8),
+  ];
+  const ordered = [...trips].sort((a, b) => (a.actual_load_date ?? "").localeCompare(b.actual_load_date ?? "") || a.trip_no.localeCompare(b.trip_no));
+  if (!ordered.length) rows.push([null, null, null, txt(L.noTrips)]);
+  const byTrip = new Map<string, LedgerEvent[]>();
+  for (const e of events) byTrip.set(e.trip_id, [...(byTrip.get(e.trip_id) ?? []), e]);
+  const delivered = dayIn(timeZone);
+  // A total's row: its label beside the USD column's figure.
+  const line = (trip: string, text: string, value: Cell, bold = false): Row =>
+    [{ value: trip }, null, null, { value: text, ...(bold ? { fontWeight: "bold" as const } : {}) }, null, null, null, null, null, value];
+
+  for (const trip of ordered) {
+    const costs = trip.costs ?? [];
+    const allocations = trip.allocations ?? [];
+    const where = trip.origin && trip.destination ? `${trip.origin} → ${trip.destination}` : trip.route;
+    const borders = (trip.borders ?? []).filter(Boolean);
+    const details = [
+      trip.customer,
+      where,
+      borders.length ? `${label(lang, "via")} ${borders.join(", ")}` : null,
+      trip.trailer_reg ? `${label(lang, "trailer")} ${trip.trailer_reg}` : null,
+      trip.driver ? `${label(lang, "driver")} ${trip.driver}` : null,
+      trip.actual_load_date ? `${label(lang, "loaded")} ${printDate(lang, trip.actual_load_date)}` : null,
+      trip.actual_delivery_at ? `${label(lang, "delivered")} ${printDate(lang, delivered(trip.actual_delivery_at))}` : null,
+      status(lang, trip.status),
+    ].filter(Boolean).join(" · ");
+    rows.push([{ value: trip.trip_no, ...TITLE_FILL }, { value: details, ...TITLE_FILL }, // Shaded but empty, so the details run on across them.
+      ...Array.from({ length: 10 }, () => ({ backgroundColor: TITLE_FILL.backgroundColor }))]);
+
+    const part = new Map<string, string>();
+    for (const g of costsByLeg(trip, costs, byTrip.get(trip.trip_id) ?? [], timeZone)) {
+      for (const x of g.costs) part.set(x.cost.id, legTitle(g.leg, lang));
+    }
+    const first = rows.length + 1;
+    for (const k of costs) {
+      rows.push([
+        { value: trip.trip_no },
+        day(k.incurred_on),
+        txt(catLabel(lang, k.category)),
+        txt(k.description),
+        txt(k.location),
+        txt(part.get(k.id)),
+        txt(k.paid_by ? (L.paidBy[k.paid_by] ?? k.paid_by) : null),
+        txt(k.currency),
+        num(Number(k.amount)),
+        num(Number(k.amount_usd)),
+        k.liters ? num(Number(k.liters), "#,##0.0") : null,
+        txt(k.receipt_ref),
+      ]);
+    }
+    if (!costs.length) rows.push([{ value: trip.trip_no }, null, null, { value: label(lang, "no_costs"), fontStyle: "italic" }]);
+    const last = first + costs.length - 1;
+
+    const costRow = rows.length + 1;
+    rows.push(line(trip.trip_no, label(lang, "total_costs"), formula(sumOf(USD, first, last), MONEY, true), true));
+    const revenueRow = rows.length + 1;
+    rows.push(line(trip.trip_no, label(lang, "revenue"), num(Number(trip.revenue_usd || 0))));
+    rows.push(line(trip.trip_no, label(lang, "margin"), formula(`${at(USD, revenueRow)}-${at(USD, costRow)}`, MONEY, true), true));
+
+    // The funds statement, only once money has been allocated -- as the
+    // printed ledger: without any, every cost would read as an overspend.
+    if (allocations.length) {
+      const firstAlloc = rows.length + 1;
+      for (const a of allocations) {
+        rows.push([
+          { value: trip.trip_no },
+          day(a.allocated_on),
+          txt(label(lang, "funds_allocated")),
+          txt([a.description, a.reference].filter(Boolean).join(" · ")),
+          null,
+          null,
+          null,
+          txt(a.currency),
+          num(Number(a.amount)),
+          num(Number(a.amount_usd)),
+        ]);
+      }
+      const allocRow = rows.length + 1;
+      rows.push(line(trip.trip_no, label(lang, "total_allocated"), formula(sumOf(USD, firstAlloc, allocRow - 1), MONEY, true), true));
+      const spentRow = rows.length + 1;
+      rows.push(line(trip.trip_no, label(lang, "total_spent"), formula(at(USD, costRow))));
+      rows.push(line(trip.trip_no, L.leftFunds, formula(`${at(USD, allocRow)}-${at(USD, spentRow)}`, MONEY, true), true));
+    }
+    rows.push([]);
   }
   return rows;
 }

@@ -35,7 +35,7 @@ type Trip = {
 };
 
 // A trip of the period as the workbook lists it.
-export type CompareTrip = Trip & Paid & { km: number | null };
+export type CompareTrip = Trip & Paid & { km: number | null; fuel_usd: number; fuel_liters: number; empty_return_usd: number };
 export type CompareCost = { id: string; truck_id: string; category: string; description: string | null; currency: string; amount: number; amount_usd: number; incurred_on: string };
 
 // Every truck, route and customer side by side over an optional period:
@@ -77,18 +77,34 @@ export async function loadCompare(ctx: Ctx, from: string | null, to: string | nu
   const trips = tripsR.rows.filter((t) => inRange(t.actual_load_date) && (!truckId || t.truck_id === truckId));
   const tripIds = trips.map((t) => t.trip_id);
 
-  const [emptyBatches, collections] = await Promise.all([
+  // Each trip's costs, for its fuel (dollars and litres) and what driving
+  // back empty cost -- the truck report's per-trip facts.
+  const [costBatches, collections] = await Promise.all([
     Promise.all(chunks(tripIds).map((ids) =>
-      allRows<{ id: string; trip_id: string }>((lo, hi) =>
-        ctx.admin.from("trip_costs").select("id, trip_id").eq("org_id", ctx.orgId).eq("is_empty_return", true).in("trip_id", ids).order("id").range(lo, hi),
+      allRows<{ id: string; trip_id: string; category: string; amount_usd: number; liters: number | null; is_empty_return: boolean }>((lo, hi) =>
+        ctx.admin.from("trip_costs").select("id, trip_id, category, amount_usd, liters, is_empty_return").eq("org_id", ctx.orgId).in("trip_id", ids).order("id").range(lo, hi),
       ),
     )),
     tripCollections(ctx.admin, ctx.orgId, tripIds),
   ]);
-  const laterError = emptyBatches.find((b) => b.error)?.error ?? collections.error;
+  const laterError = costBatches.find((b) => b.error)?.error ?? collections.error;
   if (laterError) return { error: laterError };
 
-  const emptyBack = new Set(emptyBatches.flatMap((b) => b.rows.map((r) => r.trip_id)));
+  const facts = new Map<string, { fuel_usd: number; fuel_liters: number; empty_return_usd: number }>();
+  const emptyBack = new Set<string>();
+  for (const r of costBatches.flatMap((b) => b.rows)) {
+    const f = facts.get(r.trip_id) ?? { fuel_usd: 0, fuel_liters: 0, empty_return_usd: 0 };
+    const usd = Number(r.amount_usd || 0);
+    if (r.category === "fuel") {
+      f.fuel_usd += usd;
+      f.fuel_liters += Number(r.liters || 0);
+    }
+    if (r.is_empty_return) {
+      f.empty_return_usd += usd;
+      emptyBack.add(r.trip_id);
+    }
+    facts.set(r.trip_id, f);
+  }
   const routeById = new Map(routesR.rows.map((r) => [r.id, r]));
   const routeKm = (id: string) => {
     const d = routeById.get(id)?.distance_km;
@@ -202,7 +218,7 @@ export async function loadCompare(ctx: Ctx, from: string | null, to: string | nu
   // return; null when the route has no distance) and what it was paid.
   const tripsOut: CompareTrip[] = trips.map((t) => {
     const d = routeKm(t.route_id);
-    return { ...t, km: d === null ? null : d * (emptyBack.has(t.trip_id) ? 2 : 1), ...paidOf(t) };
+    return { ...t, km: d === null ? null : d * (emptyBack.has(t.trip_id) ? 2 : 1), ...paidOf(t), ...(facts.get(t.trip_id) ?? { fuel_usd: 0, fuel_liters: 0, empty_return_usd: 0 }) };
   });
   const costs = costsR.rows.filter((c) => inRange(c.incurred_on) && (!truckId || c.truck_id === truckId));
   return { report, trips: tripsOut, costs };

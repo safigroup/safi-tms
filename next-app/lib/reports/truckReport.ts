@@ -7,6 +7,7 @@ import { allRows, chunks } from "@/lib/reports/rows";
 import { tripCollections } from "@/lib/reports/collections";
 import { tripDays } from "@/lib/reports/detail";
 import type { Breakeven, TripAllocation, TripCost, TripFacts, TruckReport, TruckTotals } from "@/lib/types";
+import { CAN_SEE_SALARIES } from "@/lib/auth/permissions";
 
 type TripMoney = { truck_id?: string | null; actual_load_date: string | null; revenue_usd: number; cost_usd: number };
 type CostMoney = { truck_id?: string; category: string; amount_usd: number; incurred_on: string };
@@ -63,16 +64,16 @@ export async function loadTruckReport(ctx: Ctx, id: string, opts: TruckReportOpt
         .order("trip_id")
         .range(lo, hi),
     ),
-    allRows((lo, hi) =>
-      ctx.admin
+    // Driver salaries only for those who see them (CAN_SEE_SALARIES).
+    allRows((lo, hi) => {
+      let q = ctx.admin
         .from("truck_costs")
         .select("id, truck_id, category, description, amount, currency, fx_rate_to_usd, amount_usd, incurred_on")
         .eq("org_id", ctx.orgId)
-        .eq("truck_id", id)
-        .order("incurred_on", { ascending: false })
-        .order("id")
-        .range(lo, hi),
-    ),
+        .eq("truck_id", id);
+      if (!CAN_SEE_SALARIES.has(ctx.role)) q = q.neq("category", "driver_salary");
+      return q.order("incurred_on", { ascending: false }).order("id").range(lo, hi);
+    }),
     // Route distances (one way), for the per-km figures.
     allRows((lo, hi) => ctx.admin.from("routes").select("id, distance_km").eq("org_id", ctx.orgId).order("id").range(lo, hi)),
     fleetAverages(ctx, id, from, to),
@@ -277,6 +278,7 @@ export async function loadTruckReport(ctx: Ctx, id: string, opts: TruckReportOpt
     previous,
     fleet,
     paymentRatesMissing: collections.missingRates,
+    salariesHidden: !CAN_SEE_SALARIES.has(ctx.role),
     monthly,
     // Every trip's time on the road, whenever it loaded: a trip loaded
     // last month can still have kept the truck busy this month.
@@ -309,6 +311,7 @@ async function fleetAverages(ctx: Ctx, truckId: string, from: string | null, to:
     }),
     allRows((lo, hi) => {
       let q = ctx.admin.from("truck_costs").select("id, truck_id, category, amount_usd, incurred_on").eq("org_id", ctx.orgId);
+      if (!CAN_SEE_SALARIES.has(ctx.role)) q = q.neq("category", "driver_salary");
       if (from) q = q.gte("incurred_on", from);
       if (to) q = q.lte("incurred_on", to);
       return q.order("id").range(lo, hi);

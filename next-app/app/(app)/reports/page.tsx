@@ -20,7 +20,7 @@ import { TruckReportSheet, type PrintDepth } from "./print-sheet";
 import { CompareReportSheet, hasActivity, type FleetDepth, type FleetPrint } from "./compare-sheet";
 import { SalariesPanel } from "./salaries";
 import type { BootstrapPayload, Breakeven, CategoryAmount, CompareReport, Driver, TruckReport } from "@/lib/types";
-import { monthName, previousMonth } from "@/lib/trucks/salaries";
+import { defaultSalaryMonth, monthName, salaryPayday } from "@/lib/trucks/salaries";
 import { useCompanyTimeZone } from "@/lib/components/CompanyTimeZone";
 import { CashAccountField, useCashAccountChoice } from "@/lib/components/CashAccountField";
 
@@ -300,6 +300,9 @@ export default function ReportsPage() {
   return (
     <>
       {loadError ? <div className="note bad">{loadError}</div> : null}
+      {(oneTruck ? report?.salariesHidden : compare?.salariesHidden) ? (
+        <div className="note">Driver salaries are left out of these figures: only owners, admins and finance see them.</div>
+      ) : null}
       <PageBand
         kicker={VIEWS.find((v) => v.key === view)!.kicker}
         title={!oneTruck
@@ -1258,11 +1261,13 @@ function AddTruckCostForm({
   const [amount, setAmount] = useState("");
   const [currency, setCurrency] = useState(curOpts[0] ?? "USD");
   const todayIso = today(useCompanyTimeZone());
-  const [incurredOn, setIncurredOn] = useState(todayIso);
-  // A driver salary names the driver and the month it pays for.
+  const [dateTyped, setDateTyped] = useState<string | null>(null);
+  // A driver salary names the driver and the month it pays for, and is
+  // paid at the end of that month: its date starts at the month's last day.
   const [driverId, setDriverId] = useState("");
-  const [salaryMonth, setSalaryMonth] = useState(() => previousMonth(todayIso));
+  const [salaryMonth, setSalaryMonth] = useState(() => defaultSalaryMonth(todayIso));
   const salary = category === "driver_salary";
+  const incurredOn = dateTyped ?? (salary ? salaryPayday(salaryMonth, todayIso) : todayIso);
   const [description, setDescription] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -1330,7 +1335,7 @@ function AddTruckCostForm({
         ) : !inCashbook ? (
           <div className="d-hint" style={{ marginTop: 6 }}>A book entry: it lowers the profit, but no money leaves an account.</div>
         ) : salary ? (
-          <div className="d-hint" style={{ marginTop: 6 }}>Date it the day it was paid. For every truck&apos;s salaries at once, use All trucks → Driver salaries.</div>
+          <div className="d-hint" style={{ marginTop: 6 }}>Dated the month&apos;s last day unless you change it. For every truck&apos;s salaries at once, use All trucks → Driver salaries.</div>
         ) : null}
       </div>
       {salary ? (
@@ -1361,7 +1366,7 @@ function AddTruckCostForm({
         </div>
         <div className="field">
           <label htmlFor="tcDate">Date</label>
-          <input id="tcDate" type="date" value={incurredOn} onChange={(e) => setIncurredOn(e.target.value)} />
+          <input id="tcDate" type="date" value={incurredOn} onChange={(e) => setDateTyped(e.target.value || null)} />
         </div>
       </div>
       <div className={"stamp" + (Number.isFinite(amtNum) && amtNum > 0 ? " live" : "")}>

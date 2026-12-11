@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { m2 } from "@/lib/format";
 import { CashAccountField, useCashAccountChoice } from "@/lib/components/CashAccountField";
 import { LoadingRows } from "@/lib/components/Loading";
-import { monthName, previousMonth, type LastSalary, type SalaryLine } from "@/lib/trucks/salaries";
+import { defaultSalaryMonth, monthName, salaryPayday, type LastSalary, type SalaryLine } from "@/lib/trucks/salaries";
 import type { BootstrapPayload } from "@/lib/types";
 
 // Reports → All trucks → Driver salaries: a month's salaries, truck by
@@ -40,8 +40,10 @@ export function SalariesPanel({ data, curOpts, todayIso, onSaved, onClose }: {
   onSaved: () => void;
   onClose: () => void;
 }) {
-  const [month, setMonth] = useState(() => previousMonth(todayIso));
-  const [paidOn, setPaidOn] = useState(todayIso);
+  const [month, setMonth] = useState(() => defaultSalaryMonth(todayIso));
+  // Paid at the end of the month: the month's last day until changed.
+  const [paidOnTyped, setPaidOnTyped] = useState<string | null>(null);
+  const paidOn = paidOnTyped ?? salaryPayday(month, todayIso);
   const [got, setGot] = useState<Suggestions | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Draft[]>([]);
@@ -141,11 +143,11 @@ export function SalariesPanel({ data, curOpts, todayIso, onSaved, onClose }: {
           </div>
           <div className="field">
             <label htmlFor="salPaid">Paid on</label>
-            <input id="salPaid" type="date" value={paidOn} max={todayIso} onChange={(e) => setPaidOn(e.target.value)} />
+            <input id="salPaid" type="date" value={paidOn} max={todayIso} onChange={(e) => setPaidOnTyped(e.target.value || null)} />
           </div>
         </div>
         <div className="hint">
-          One line per truck and driver, from {name}&apos;s trips. A driver switched to another truck during the month has the salary split by the days on each truck&apos;s trips. Amounts are each driver&apos;s last salary: change what was different, untick what wasn&apos;t paid.
+          Paid on starts at the month&apos;s last day. One line per truck and driver, from {name}&apos;s trips. A driver switched to another truck during the month has the salary split by the days on each truck&apos;s trips. Amounts are each driver&apos;s last salary: change what was different, untick what wasn&apos;t paid.
         </div>
         {drafts.length ? (
           <label className="recall-all">

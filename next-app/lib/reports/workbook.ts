@@ -27,6 +27,7 @@ const WORDS = {
     allTime: "All time",
     usd: "Amounts in USD. Trips count in the period they loaded; truck costs on the day they were incurred. Profit leaves out buying a truck (purchase, clearing, registration).",
     missing: "Invoiced and collected leave out invoices in these currencies (no exchange rate on file):",
+    salariesHidden: "Driver salaries are left out: only owners, admins and finance see them.",
     noTruck: (n: number) => `${n} ${n === 1 ? "trip has" : "trips have"} no truck: in Routes, Customers and Trips, not in Trucks.`,
     sheets: { trucks: "Trucks", routes: "Routes", customers: "Customers", trips: "Trips", costs: "Truck costs" },
     total: "Total",
@@ -45,6 +46,7 @@ const WORDS = {
     allTime: "Depuis le début",
     usd: "Montants en USD. Un voyage compte dans la période de son chargement ; un coût camion à sa date. Le bénéfice ne compte pas l'achat des camions (achat, dédouanement, immatriculation).",
     missing: "Facturé et encaissé ne comptent pas les factures dans ces devises (aucun taux de change enregistré) :",
+    salariesHidden: "Les salaires des chauffeurs ne sont pas comptés : seuls les propriétaires, les administrateurs et la finance les voient.",
     noTruck: (n: number) => `${n} ${n <= 1 ? "voyage n'a" : "voyages n'ont"} pas de camion : dans Itinéraires, Clients et Voyages, pas dans Camions.`,
     sheets: { trucks: "Camions", routes: "Itinéraires", customers: "Clients", trips: "Voyages", costs: "Coûts camions" },
     total: "Total",
@@ -114,7 +116,7 @@ export async function buildReportsWorkbook(input: {
   const top = (sheet: string, notes: string[] = []): Row[] => [
     [{ value: `${company} — ${w.reports}: ${sheet}${truck ? ` (${truck})` : ""}`, fontWeight: "bold", fontSize: 13 }],
     [`${w.period}: ${periodText}`],
-    [{ value: [w.usd, ...notes].join(" "), fontStyle: "italic" }],
+    [{ value: [w.usd, ...notes, ...(c.salariesHidden ? [w.salariesHidden] : [])].join(" "), fontStyle: "italic" }],
     c.paymentRatesMissing.length ? [{ value: `${w.missing} ${c.paymentRatesMissing.join(", ")}`, textColor: "#B23A26" }] : [],
   ];
   const FIRST = 6;
@@ -277,7 +279,7 @@ export async function buildReportsWorkbook(input: {
     });
 
   const widths = (n: number[]) => n.map((width) => ({ width }));
-  const summary = truckReport ? summarySheet(truckReport, lang, company, periodText, c.today) : null;
+  const summary = truckReport ? summarySheet(truckReport, lang, company, periodText, c.today, truckReport.salariesHidden ? w.salariesHidden : null) : null;
   const ledgers = truckReport ? ledgerSheet(truckReport.trips, ledgerEvents, lang, timeZone, `${company} — ${LEDGER[lang].title(truck ?? "")}`, `${w.period}: ${periodText}`) : null;
   return writeXlsxFile([
     ...(summary ? [{ sheet: SUMMARY[lang].sheet, data: summary, columns: widths([40, 16, 14, 12, 14]), stickyRowsCount: 0 }] : []),
@@ -407,7 +409,7 @@ const day0 = (iso: string) => {
   return { value: new Date(Date.UTC(y, m - 1, d)), type: Date, format: "yyyy-mm-dd" } as Cell;
 };
 
-function summarySheet(r: TruckReport, lang: PrintLang, company: string, periodText: string, todayIso: string): Row[] {
+function summarySheet(r: TruckReport, lang: PrintLang, company: string, periodText: string, todayIso: string, hidden: string | null): Row[] {
   const S = SUMMARY[lang];
   const u = unitFigures(r, todayIso);
   const paid = collectionFigures(r);
@@ -417,7 +419,7 @@ function summarySheet(r: TruckReport, lang: PrintLang, company: string, periodTe
   const rows: Row[] = [
     [{ value: `${company} — ${S.title([r.truck.fleet_no, r.truck.horse_reg].filter(Boolean).join(" · "))}`, fontWeight: "bold", fontSize: 13 }],
     [periodText],
-    [{ value: S.note, fontStyle: "italic" }],
+    [{ value: hidden ? `${S.note} ${hidden}` : S.note, fontStyle: "italic" }],
     [],
   ];
   // The result: profit worked out in the sheet from the three lines above it.

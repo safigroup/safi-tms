@@ -479,6 +479,8 @@ export type TruckReport = {
   fleet: { trucks: number; rank: number | null; avg: Omit<TruckTotals, "trips"> } | null;
   // Currencies of invoices left out of the collected figures: no rate on file.
   paymentRatesMissing: string[];
+  // Driver salaries left out: the viewer's role doesn't see them.
+  salariesHidden?: boolean;
   // The last 12 months (from the truck's first month), oldest first.
   monthly: TruckReportMonth[];
   // Every trip the truck has loaded, in or out of the period: the day it
@@ -541,6 +543,8 @@ export type CompareReport = {
   // Trips with no truck assigned: in routes and customers, not in trucks.
   tripsWithoutTruck: number;
   paymentRatesMissing: string[];
+  // Driver salaries left out: the viewer's role doesn't see them.
+  salariesHidden?: boolean;
 };
 
 export type BootstrapPayload = {

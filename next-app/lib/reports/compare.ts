@@ -6,6 +6,7 @@ import { tripCollections, type Paid } from "@/lib/reports/collections";
 import { busyDays, ROLLING, tripDays } from "@/lib/reports/detail";
 import type { getAuthedOrgContext } from "@/lib/auth/getAuthedOrgContext";
 import type { CompareCustomer, CompareMoney, CompareReport, CompareRoute, CompareTruck } from "@/lib/types";
+import { CAN_SEE_SALARIES } from "@/lib/auth/permissions";
 
 type Ctx = Extract<Awaited<ReturnType<typeof getAuthedOrgContext>>, { ok: true }>;
 
@@ -65,9 +66,12 @@ export async function loadCompare(ctx: Ctx, from: string | null, to: string | nu
         .order("trip_id")
         .range(lo, hi),
     ),
-    allRows<CompareCost>((lo, hi) =>
-      ctx.admin.from("truck_costs").select("id, truck_id, category, description, currency, amount, amount_usd, incurred_on").eq("org_id", ctx.orgId).order("id").range(lo, hi),
-    ),
+    // Driver salaries only for those who see them (CAN_SEE_SALARIES).
+    allRows<CompareCost>((lo, hi) => {
+      let q = ctx.admin.from("truck_costs").select("id, truck_id, category, description, currency, amount, amount_usd, incurred_on").eq("org_id", ctx.orgId);
+      if (!CAN_SEE_SALARIES.has(ctx.role)) q = q.neq("category", "driver_salary");
+      return q.order("id").range(lo, hi);
+    }),
   ]);
   const readError = trucksR.error ?? routesR.error ?? tripsR.error ?? costsR.error;
   if (readError) return { error: readError };
@@ -212,6 +216,7 @@ export async function loadCompare(ctx: Ctx, from: string | null, to: string | nu
     customers,
     tripsWithoutTruck: truckId ? 0 : trips.filter((t) => !t.truck_id).length,
     paymentRatesMissing: collections.missingRates,
+    salariesHidden: !CAN_SEE_SALARIES.has(ctx.role),
   };
 
   // Each trip's km as counted (its route one way, twice with an empty

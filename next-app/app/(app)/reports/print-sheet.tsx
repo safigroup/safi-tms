@@ -135,6 +135,7 @@ export const WORDS = {
     notesInfo: "Worth knowing",
     moreTrips: (n: number) => `and ${n} more`,
     ratesMissing: (c: string) => `Collected leaves out invoices in ${c}: no exchange rate on file.`,
+    salariesHidden: "Driver salaries are left out: only owners, admins and finance see them.",
     page: "Page",
     of: "of",
   },
@@ -235,6 +236,7 @@ export const WORDS = {
     notesInfo: "Bon à savoir",
     moreTrips: (n: number) => `et ${n} de plus`,
     ratesMissing: (c: string) => `Encaissé ne compte pas les factures en ${c} : aucun taux de change enregistré.`,
+    salariesHidden: "Les salaires des chauffeurs ne sont pas comptés : seuls les propriétaires, les administrateurs et la finance les voient.",
     page: "Page",
     of: "sur",
   },
@@ -424,6 +426,7 @@ function ShortLines({ report, W, lang, previousLabel }: { report: TruckReport; W
   const caveats = [
     ...dataChecks(report, lang).filter((c) => c.tone === "warn" || c.key === "running").map((c) => c.text),
     ...(report.paymentRatesMissing.length ? [W.ratesMissing(report.paymentRatesMissing.join(", "))] : []),
+    ...(report.salariesHidden ? [W.salariesHidden] : []),
   ];
   return (
     <div className="rp-block">

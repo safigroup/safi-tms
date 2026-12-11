@@ -150,7 +150,12 @@ function PageTop({ head, figs, lines, caveats, bars }: { head: Head; figs: Fig[]
   );
 }
 
-const ratesCaveat = (c: CompareReport, lang: PrintLang) => (c.paymentRatesMissing.length ? [WORDS[lang].ratesMissing(c.paymentRatesMissing.join(", "))] : []);
+// What the figures leave out: invoices with no rate on file, and driver
+// salaries for a role that doesn't see them.
+const ratesCaveat = (c: CompareReport, lang: PrintLang) => [
+  ...(c.paymentRatesMissing.length ? [WORDS[lang].ratesMissing(c.paymentRatesMissing.join(", "))] : []),
+  ...(c.salariesHidden ? [WORDS[lang].salariesHidden] : []),
+];
 
 function FleetPage({ c, head, pack }: { c: CompareReport; head: Head; pack: boolean }) {
   const { lang } = head;

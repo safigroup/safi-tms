@@ -80,6 +80,19 @@ export function previousMonth(dayIso: string): string {
   return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, "0")}`;
 }
 
+// Salaries are paid at the end of the month: from the 20th the month to
+// record is this one, before that the last one still to settle.
+export function defaultSalaryMonth(todayIso: string): string {
+  return Number(todayIso.slice(8, 10)) >= 20 ? todayIso.slice(0, 7) : previousMonth(todayIso);
+}
+
+// The day a month's salaries were paid, to start from: its last day, or
+// today while that hasn't come.
+export function salaryPayday(month: string, todayIso: string): string {
+  const end = monthBounds(month)?.end ?? todayIso;
+  return end < todayIso ? end : todayIso;
+}
+
 const RUNNING = new Set(["loading", "in_transit", "at_border"]);
 
 // The days a trip was on the road within [start, end].

@@ -23,3 +23,8 @@ export const CAN_USE_CASHBOOK: ReadonlySet<OrgRole> = new Set(["owner", "admin",
 // collected, ready to invoice, receivables). Operations and viewers get
 // the operational view of the same page.
 export const CAN_SEE_FINANCE_OVERVIEW: ReadonlySet<OrgRole> = new Set(["owner", "admin", "finance"]);
+// Driver salaries (truck costs of type driver_salary): what each person is
+// paid. Anyone else's reports leave them out entirely -- with one driver
+// per truck, a truck's owning costs would otherwise give the salary away
+// -- and say so (TruckReport/CompareReport.salariesHidden).
+export const CAN_SEE_SALARIES: ReadonlySet<OrgRole> = new Set(["owner", "admin", "finance"]);

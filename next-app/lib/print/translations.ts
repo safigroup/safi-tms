@@ -204,6 +204,7 @@ const CATEGORY_FR: Record<string, string> = {
   insurance: "Assurance",
   licensing: "Licences",
   depreciation: "Amortissement",
+  driver_salary: "Salaire chauffeur",
 };
 
 const STATUS_FR: Record<string, string> = {

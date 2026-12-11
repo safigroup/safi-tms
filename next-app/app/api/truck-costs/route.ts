@@ -2,10 +2,13 @@ import { NextResponse } from "next/server";
 import { getAuthedOrgContext } from "@/lib/auth/getAuthedOrgContext";
 import { CAN_EDIT_COMMERCIAL } from "@/lib/auth/permissions";
 import { requestedCashAccount } from "@/lib/cashbook/server";
+import { monthBounds, monthName } from "@/lib/trucks/salaries";
 
 // Standing (non-trip) truck costs -- maintenance, insurance, licensing,
 // etc. Mirrors trip-costs/route.ts's FX-freeze-at-entry-time pattern
-// exactly, just scoped to a truck instead of a trip.
+// exactly, just scoped to a truck instead of a trip. A driver salary also
+// names the driver and the month it pays for (see lib/trucks/salaries.ts;
+// a month's salaries at once go through ./salaries).
 export async function POST(request: Request) {
   const ctx = await getAuthedOrgContext();
   if (!ctx.ok) {
@@ -36,6 +39,21 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "truck not found" }, { status: 404 });
   }
 
+  let salary: { driver_id: string; salary_month: string; name: string; month: string } | null = null;
+  if (category === "driver_salary") {
+    const month = typeof body.salaryMonth === "string" ? body.salaryMonth : "";
+    if (!monthBounds(month)) {
+      return NextResponse.json({ error: "Pick the month this salary is for." }, { status: 400 });
+    }
+    const { data: driver } = typeof body.driverId === "string" && body.driverId
+      ? await ctx.admin.from("drivers").select("id, full_name").eq("id", body.driverId).eq("org_id", ctx.orgId).maybeSingle()
+      : { data: null };
+    if (!driver) {
+      return NextResponse.json({ error: "Pick the driver this salary is for." }, { status: 400 });
+    }
+    salary = { driver_id: driver.id, salary_month: `${month}-01`, name: driver.full_name, month };
+  }
+
   // USD needs no lookup -- see the identical comment in trip-costs/route.ts.
   let rateToUsd: number;
   if (currency === "USD") {
@@ -61,7 +79,9 @@ export async function POST(request: Request) {
       org_id: ctx.orgId,
       truck_id: truckId,
       category,
-      description: body.description?.trim() || null,
+      description: body.description?.trim() || (salary ? `${salary.name} — salary for ${monthName(salary.month)}` : null),
+      driver_id: salary?.driver_id ?? null,
+      salary_month: salary?.salary_month ?? null,
       amount: amt,
       currency,
       fx_rate_to_usd: rateToUsd,

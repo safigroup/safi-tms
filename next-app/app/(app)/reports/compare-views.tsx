@@ -60,7 +60,7 @@ export function compareFigs(view: CompareView, c: CompareReport): BandFig[] {
     return [
       fig("rev", "Revenue", m0(t.revenue), `${plural(t.trips, "trip")} · ${plural(c.trucks.length, "truck")}`),
       fig("trip", "Trip costs", m0(t.tripCosts), share(t.tripCosts, t.revenue), undefined, "What the trips cost to run: fuel, border fees, driver allowances and the like."),
-      fig("own", "Owning costs", m0(owning), share(owning, t.revenue), undefined, "What the trucks cost to keep, working or not: insurance, tyres, repairs, licences."),
+      fig("own", "Owning costs", m0(owning), share(owning, t.revenue), undefined, "What the trucks cost to keep, working or not: driver salaries, insurance, tyres, repairs, licences."),
       fig("net", profit <= -0.5 ? "Loss" : "Profit", m0(Math.abs(profit)), profit > 0 ? share(profit, t.revenue) : undefined, profit <= -0.5 ? "bad" : profit >= 0.5 ? "pos" : undefined),
       fig("paid", "Collected", m0(t.collected), [share(t.collected, t.revenue), t.overdue >= 0.5 ? `${m0(t.overdue)} overdue` : null].filter(Boolean).join(" · ") || undefined),
     ];
@@ -335,7 +335,7 @@ export function CompareBody({ view, c, onTruck }: { view: CompareView; c: Compar
           {rows.length ? <SortTable key="routes" cols={cols} rows={rows} rowKey={(r) => r.id} initial="left" foot /> : <div className="empty">No trips loaded in this period.</div>}
           {ratesNote}
           <div className="panel-body bar-note">
-            Left over is revenue less trip costs. Owning costs (insurance, tyres and the like) belong to trucks, so they&apos;re under All trucks.
+            Left over is revenue less trip costs. Owning costs (driver salaries, insurance, tyres and the like) belong to trucks, so they&apos;re under All trucks.
             {" "}Distances are set under <Link href="/admin">Admin → Routes</Link>.
           </div>
         </section>

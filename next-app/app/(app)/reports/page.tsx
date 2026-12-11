@@ -18,7 +18,9 @@ import { collectionFigures, dataChecks, payState, tripRows, unitFigures, type Ch
 import { CompareBody, compareFigs, compareTitle, type CompareView } from "./compare-views";
 import { TruckReportSheet, type PrintDepth } from "./print-sheet";
 import { CompareReportSheet, hasActivity, type FleetDepth, type FleetPrint } from "./compare-sheet";
-import type { BootstrapPayload, Breakeven, CategoryAmount, CompareReport, TruckReport } from "@/lib/types";
+import { SalariesPanel } from "./salaries";
+import type { BootstrapPayload, Breakeven, CategoryAmount, CompareReport, Driver, TruckReport } from "@/lib/types";
+import { monthName, previousMonth } from "@/lib/trucks/salaries";
 import { useCompanyTimeZone } from "@/lib/components/CompanyTimeZone";
 import { CashAccountField, useCashAccountChoice } from "@/lib/components/CashAccountField";
 
@@ -28,7 +30,7 @@ const CAN_EDIT_COMMERCIAL = ["owner", "admin", "finance"];
 
 // What a truck costs to keep, then what it cost to buy. Owning costs come
 // first so a new entry doesn't default to a purchase.
-const OWNING_CATS = ["maintenance", "repairs", "tyres", "insurance", "licensing", "depreciation", "other"];
+const OWNING_CATS = ["maintenance", "repairs", "tyres", "insurance", "licensing", "driver_salary", "depreciation", "other"];
 const BUYING_CATS = ["purchase", "clearing", "registration"];
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -99,6 +101,8 @@ export default function ReportsPage() {
   const [reportError, setReportError] = useState<string | null>(null);
   const [loadingReport, setLoadingReport] = useState(false);
   const [adding, setAdding] = useState(false);
+  // All trucks: the month's driver salaries, open above the table.
+  const [paying, setPaying] = useState(false);
   // The report being printed: the one on screen, or the same one with
   // each trip's ledger, fetched when the printout asks for them.
   const [printing, setPrinting] = useState<TruckReport | null>(null);
@@ -325,6 +329,11 @@ export default function ReportsPage() {
           </>
         ) : !oneTruck && compared ? (
           <>
+            {canEdit && view === "trucks" ? (
+              <button type="button" className="act" aria-expanded={paying} onClick={() => setPaying(!paying)}>
+                {paying ? "Close salaries" : "Driver salaries"}
+              </button>
+            ) : null}
             <button type="button" className={"chip" + (printLang === "en" ? " on" : "")} aria-pressed={printLang === "en"} onClick={() => setPrintLang("en")}>EN</button>
             <button type="button" className={"chip" + (printLang === "fr" ? " on" : "")} aria-pressed={printLang === "fr"} onClick={() => setPrintLang("fr")}>FR</button>
             {excelHref ? <a className="act" href={excelHref} download title="Every truck, route, customer, trip and truck cost for the period, as an Excel workbook.">Excel</a> : null}
@@ -393,7 +402,14 @@ export default function ReportsPage() {
 
       {!oneTruck ? (
         compareError ? <div className="note bad">{compareError}</div>
-          : compared ? <Refreshing busy={loadingCompare}><div className="dash-grid"><CompareBody view={view as CompareView} c={compared} onTruck={openTruck} /></div></Refreshing>
+          : compared ? (
+            <>
+              {paying && canEdit && view === "trucks" && range ? (
+                <SalariesPanel data={data} curOpts={curOpts} todayIso={day} onSaved={() => loadCompare(range)} onClose={() => setPaying(false)} />
+              ) : null}
+              <Refreshing busy={loadingCompare}><div className="dash-grid"><CompareBody view={view as CompareView} c={compared} onTruck={openTruck} /></div></Refreshing>
+            </>
+          )
             : <section className="panel"><LoadingRows rows={6} /></section>
       ) : !truck ? (
         <div className="empty">Add a truck under Admin → Fleet to see its report.</div>
@@ -415,6 +431,7 @@ export default function ReportsPage() {
           todayIso={day}
           curOpts={curOpts}
           fx={data.fx}
+          drivers={data.drivers}
         />
         </Refreshing>
       )}
@@ -466,7 +483,7 @@ function bandFigs(r: TruckReport, range: ReportRange): BandFig[] {
         m0(r.standingExpenses),
         prev ? pctDelta(r.standingExpenses, prev.owningCosts, false) : null,
         vs,
-        fleet ? `fleet average ${m0(fleet.owningCosts)}` : "insurance, tyres, repairs and the like",
+        fleet ? `fleet average ${m0(fleet.owningCosts)}` : "driver salaries, insurance, tyres and the like",
       ),
       title: "What it costs to keep the truck, working or not: insurance, tyres, repairs, licences. Buying it isn't included.",
     },
@@ -499,7 +516,7 @@ function bandFigs(r: TruckReport, range: ReportRange): BandFig[] {
 }
 
 function ReportBody({
-  report, range, canEdit, adding, onAdd, onClose, onChanged, onAllTime, todayIso, curOpts, fx,
+  report, range, canEdit, adding, onAdd, onClose, onChanged, onAllTime, todayIso, curOpts, fx, drivers,
 }: {
   report: TruckReport;
   range: ReportRange;
@@ -514,6 +531,7 @@ function ReportBody({
   todayIso: string;
   curOpts: string[];
   fx: BootstrapPayload["fx"];
+  drivers: Driver[];
 }) {
   const empty = isEmpty(report);
   const rows = tripRows(report);
@@ -561,7 +579,7 @@ function ReportBody({
                 <h2>Add a truck cost</h2>
                 <button type="button" className="act sm" onClick={onClose}>Close</button>
               </div>
-              <AddTruckCostForm truckId={report.truck.id} curOpts={curOpts} fx={fx} onSaved={onChanged} />
+              <AddTruckCostForm truckId={report.truck.id} curOpts={curOpts} fx={fx} drivers={drivers} onSaved={onChanged} />
             </section>
             {costs}
           </>
@@ -1227,17 +1245,24 @@ function AddTruckCostForm({
   truckId,
   curOpts,
   fx,
+  drivers,
   onSaved,
 }: {
   truckId: string;
   curOpts: string[];
   fx: BootstrapPayload["fx"];
+  drivers: Driver[];
   onSaved: () => void;
 }) {
   const [category, setCategory] = useState(OWNING_CATS[0]);
   const [amount, setAmount] = useState("");
   const [currency, setCurrency] = useState(curOpts[0] ?? "USD");
-  const [incurredOn, setIncurredOn] = useState(today(useCompanyTimeZone()));
+  const todayIso = today(useCompanyTimeZone());
+  const [incurredOn, setIncurredOn] = useState(todayIso);
+  // A driver salary names the driver and the month it pays for.
+  const [driverId, setDriverId] = useState("");
+  const [salaryMonth, setSalaryMonth] = useState(() => previousMonth(todayIso));
+  const salary = category === "driver_salary";
   const [description, setDescription] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -1257,6 +1282,9 @@ function AddTruckCostForm({
     if (rateToUsd === undefined) {
       return setError(`No exchange rate on file for ${currency}.`);
     }
+    if (salary && !driverId) {
+      return setError("Pick the driver this salary is for.");
+    }
     setSaving(true);
     setError(null);
     const res = await fetch("/api/truck-costs", {
@@ -1270,6 +1298,7 @@ function AddTruckCostForm({
         incurredOn,
         description: description.trim() || null,
         cashAccountId: inCashbook ? cashAccount.submitted : null,
+        ...(salary ? { driverId, salaryMonth } : {}),
       }),
     });
     setSaving(false);
@@ -1300,8 +1329,25 @@ function AddTruckCostForm({
           <div className="d-hint" style={{ marginTop: 6 }}>Counts toward what the truck cost to buy (its payback), not as a cost of the period.</div>
         ) : !inCashbook ? (
           <div className="d-hint" style={{ marginTop: 6 }}>A book entry: it lowers the profit, but no money leaves an account.</div>
+        ) : salary ? (
+          <div className="d-hint" style={{ marginTop: 6 }}>Date it the day it was paid. For every truck&apos;s salaries at once, use All trucks → Driver salaries.</div>
         ) : null}
       </div>
+      {salary ? (
+        <div className="row3">
+          <div className="field">
+            <label htmlFor="tcDriver">Driver</label>
+            <select id="tcDriver" value={driverId} onChange={(e) => setDriverId(e.target.value)}>
+              <option value="">Pick the driver</option>
+              {drivers.filter((d) => d.is_active || d.id === driverId).sort((a, b) => a.full_name.localeCompare(b.full_name)).map((d) => <option key={d.id} value={d.id}>{d.full_name}</option>)}
+            </select>
+          </div>
+          <div className="field">
+            <label htmlFor="tcMonth">Salary for</label>
+            <input id="tcMonth" type="month" value={salaryMonth} max={todayIso.slice(0, 7)} onChange={(e) => e.target.value && setSalaryMonth(e.target.value)} />
+          </div>
+        </div>
+      ) : null}
       <div className="row3">
         <div className="field">
           <label htmlFor="tcAmt">Amount</label>
@@ -1334,7 +1380,7 @@ function AddTruckCostForm({
       </div>
       <div className="field">
         <label htmlFor="tcDesc">Description</label>
-        <input id="tcDesc" type="text" placeholder="e.g. Annual comprehensive cover" value={description} onChange={(e) => setDescription(e.target.value)} />
+        <input id="tcDesc" type="text" placeholder={salary ? `Left blank: ${drivers.find((d) => d.id === driverId)?.full_name ?? "the driver"} — salary for ${monthName(salaryMonth)}` : "e.g. Annual comprehensive cover"} value={description} onChange={(e) => setDescription(e.target.value)} />
       </div>
       {inCashbook ? <CashAccountField id="tcAccount" direction="out" currency={currency} choice={cashAccount} /> : null}
       <button className="primary" type="submit" disabled={saving}>{saving ? "Saving…" : "Save cost"}</button>

@@ -369,6 +369,9 @@ export type TruckCost = {
   fx_rate_to_usd: number;
   amount_usd: number;
   incurred_on: string;
+  // A driver salary's driver and the month it pays for ("YYYY-MM-01").
+  driver_id?: string | null;
+  salary_month?: string | null;
 };
 
 // The full BoardTrip shape, not just the revenue/cost figures the summary

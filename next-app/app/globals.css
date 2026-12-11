@@ -5388,6 +5388,48 @@ ul.list li.feed-row {
   }
 }
 
+/* Reports → All trucks → Driver salaries (app/(app)/reports/salaries.tsx),
+   built on the recall panel's lines */
+.panel.salaries {
+  margin-bottom: 18px
+}
+
+.salaries-when {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 12rem));
+  gap: 12px
+}
+
+/* a month's lines in full: the page scrolls, not a box inside it */
+.salaries .recall-lines {
+  max-height: none;
+  overflow: visible
+}
+
+.salaries .recall-fields {
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(64px, .7fr)
+}
+
+.salaries .recall-fields:has(> :nth-child(4)) {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1fr) minmax(64px, .7fr)
+}
+
+.salaries .recall-foot > .act {
+  justify-self: start
+}
+
+@media(max-width:480px) {
+  .salaries-when,
+  .salaries .recall-fields,
+  .salaries .recall-fields:has(> :nth-child(4)) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr)
+  }
+
+  .salaries .recall-fields > label:first-child {
+    grid-column: 1 / -1
+  }
+}
+
 /* the Docket's costs grouped by day or by route (lib/trips/legs.ts) */
 .cost-views {
   display: flex;

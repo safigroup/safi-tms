@@ -433,7 +433,7 @@ function TruckProfit({ data, running, from, to }: { data: BootstrapPayload; runn
         }))}
       />
       <div className="panel-body bar-note">
-        Owning costs are maintenance, insurance, tyres and the like; what the truck cost to buy is left out (see its payback in the truck report).
+        Owning costs are driver salaries, maintenance, insurance, tyres and the like; what the truck cost to buy is left out (see its payback in the truck report).
         {tripsWithoutTruck ? ` ${plural(tripsWithoutTruck, "trip")} with no truck assigned ${tripsWithoutTruck === 1 ? "isn't" : "aren't"} counted.` : ""}
       </div>
     </section>

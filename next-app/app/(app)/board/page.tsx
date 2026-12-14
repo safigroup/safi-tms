@@ -26,6 +26,8 @@ const FILTERS: [string, string, (t: BoardTrip) => boolean][] = [
   ["border", "At border", (t) => t.status === "at_border"],
   ["pod", "Awaiting POD", (t) => t.status === "delivered" && !t.pod_in_hand],
   ["billable", "Billable", (t) => t.status === "pod_received"],
+  // Invoiced: the only stage with "Close trip".
+  ["ready", "Ready to close", (t) => t.status === "invoiced"],
   // Trips still on the road past their corridor target -- the ones you can
   // act on. A delivered trip that once ran late is history, not an alert.
   ["late", "Late", (t) => ["loading", "in_transit", "at_border"].includes(t.status) && !!t.over_target],
@@ -45,7 +47,13 @@ const NEXT: Record<string, [TripStatus, string][]> = {
 
 const lab = (s: string) => s.replace(/_/g, " ");
 
+// Trip numbers compared as people read them: "SAFI-2026-0010" after
+// "SAFI-2026-0009", and a new year's after the last one's.
+const byTripNo = (a: BoardTrip, b: BoardTrip) => a.trip_no.localeCompare(b.trip_no, undefined, { numeric: true });
+
 const SORTS: [string, string, (a: BoardTrip, b: BoardTrip) => number][] = [
+  ["trip", "Trip ID, newest first", (a, b) => byTripNo(b, a)],
+  ["trip-asc", "Trip ID, oldest first", byTripNo],
   ["recent", "Latest loaded", () => 0],
   ["overdue", "Most overdue", (a, b) => lateBy(b) - lateBy(a)],
   ["margin-desc", "Highest margin", (a, b) => Number(b.margin_usd) - Number(a.margin_usd)],
@@ -90,7 +98,7 @@ export default function BoardPage() {
     return FILTERS.some((f) => f[0] === wanted) ? wanted! : "active";
   });
   const [search, setSearch] = useState("");
-  const [sort, setSort] = useState("recent");
+  const [sort, setSort] = useState("trip");
   const [selected, setSelected] = useState<string | null>(() => searchParams.get("trip"));
   const [showNewTrip, setShowNewTrip] = useState(false);
 

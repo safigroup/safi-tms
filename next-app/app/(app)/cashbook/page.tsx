@@ -3,21 +3,29 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
-import { m2, n2, today } from "@/lib/format";
+import { m0, m2, n2, today } from "@/lib/format";
 import { Letterhead } from "@/lib/components/Company";
 import { LoadingRows, PageLoading, Refreshing } from "@/lib/components/Loading";
 import { PageBand } from "@/lib/components/PageBand";
 import { t, type PrintLang } from "@/lib/print/translations";
-import { buildCashStatement, reconciledBalance, type CashStatement } from "@/lib/cashbook/statement";
+import { balanceOn, buildCashStatement, type CashStatement, type CashStatementRow } from "@/lib/cashbook/statement";
 import { ACCOUNT_KIND_LABEL, DEFAULT_CATEGORIES } from "@/lib/cashbook/categories";
 import { entryLabel, entryText } from "@/lib/cashbook/describe";
 import { addMonths, monthLabel, type CashSummary } from "@/lib/cashbook/summary";
-import type { CashAccount, CashAccountKind, CashAccountSummary, CashEntry, CashToPlace } from "@/lib/types";
+import type { CashAccount, CashAccountKind, CashAccountSummary, CashBalanceCheck, CashEntry, CashToPlace } from "@/lib/types";
 import { useCompanyTimeZone } from "@/lib/components/CompanyTimeZone";
 
-type Overview = { accounts: CashAccountSummary[]; currencies: string[]; usedCategories: { in: string[]; out: string[] } };
+type Overview = {
+  accounts: CashAccountSummary[];
+  cashOnHand: { usd: number; missing: string[] };
+  currencies: string[];
+  usedCategories: { in: string[]; out: string[] };
+};
+type Detail = { account: CashAccount; entries: CashEntry[]; checks: CashBalanceCheck[] };
 type ToPlaceList = { since: string | null; items: CashToPlace[]; more: boolean };
-type Mode = "in" | "out" | "transfer" | "new-account" | "edit-account";
+type Mode = "in" | "out" | "transfer" | "check" | "new-account" | "edit-account";
+// A statement line: an entry, or a balance check after the last entry it covers.
+type Line = { kind: "entry"; r: CashStatementRow } | { kind: "check"; c: CashBalanceCheck; balance: number };
 
 const pillTone = (e: { source: string; direction: string; transfer_id?: string | null }) =>
   e.transfer_id ? "grey" : e.direction === "in" ? "good" : "violet";
@@ -25,11 +33,38 @@ const pillTone = (e: { source: string; direction: string; transfer_id?: string |
 // The cashbook starts here: accounts open with their balance on this date.
 const START_DATE = "2026-11-01";
 
+// An open account with no entry and no balance check for this many days
+// (and opened at least that long ago) is folded away as dormant.
+const DORMANT_DAYS = 30;
+// A balance check older than this is due again: the routine is weekly.
+const CHECK_DUE_DAYS = 14;
+
+const cents = (n: number) => Math.round(n * 100) / 100;
+const isOff = (difference: number) => Math.abs(difference) >= 0.005;
+const daysBefore = (iso: string, n: number) => new Date(Date.parse(iso + "T00:00:00Z") - n * 86_400_000).toISOString().slice(0, 10);
+const shortDay = (iso: string) => new Date(iso + "T00:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+const signed = (n: number) => (n > 0 ? "+" : n < 0 ? "−" : "") + n2(Math.abs(n));
+
+function isDormant(a: CashAccountSummary, todayIso: string) {
+  const cutoff = daysBefore(todayIso, DORMANT_DAYS);
+  return a.is_active && a.opening_date <= cutoff && (a.last_entry_on ?? "") < cutoff && (a.last_check?.checked_on ?? "") < cutoff;
+}
+
+// What a figure says about the account's latest balance check.
+function checkStatus(a: CashAccountSummary, todayIso: string): { text: string; off: boolean } {
+  const c = a.last_check;
+  if (!c) return { text: "not checked yet", off: false };
+  if (isOff(c.difference)) return { text: `off by ${signed(c.difference)} at the ${shortDay(c.checked_on)} check`, off: true };
+  if (c.checked_on < daysBefore(todayIso, CHECK_DUE_DAYS)) return { text: `last checked ${shortDay(c.checked_on)}`, off: false };
+  return { text: `checked ${shortDay(c.checked_on)} ✓`, off: false };
+}
 export default function CashbookPage() {
   const [overview, setOverview] = useState<Overview | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [detail, setDetail] = useState<{ account: CashAccount; entries: CashEntry[] } | null>(null);
+  // Each account's statement as last loaded, by account: a reload for one
+  // account that lands after another was opened can't replace what's shown.
+  const [details, setDetails] = useState<Record<string, Detail>>({});
   const [toPlace, setToPlace] = useState<ToPlaceList | null>(null);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -37,9 +72,13 @@ export default function CashbookPage() {
   const [printLang, setPrintLang] = useState<PrintLang>("en");
   const [printing, setPrinting] = useState<CashStatement | null>(null);
   const [view, setView] = useState<"statements" | "summary">("statements");
-  const [openOnly, setOpenOnly] = useState(false);
-  const [bankBalance, setBankBalance] = useState("");
+  const [showAll, setShowAll] = useState(false);
   const timeZone = useCompanyTimeZone();
+  const todayIso = today(timeZone);
+  // The account open below: the one clicked, else the first in use.
+  const list = overview?.accounts ?? [];
+  const currentId = selectedId ?? (list.find((a) => a.is_active && !isDormant(a, todayIso)) ?? list.find((a) => a.is_active) ?? list[0])?.id ?? null;
+  const detail = currentId ? details[currentId] ?? null : null;
 
   async function loadOverview() {
     const res = await fetch("/api/cashbook");
@@ -49,12 +88,13 @@ export default function CashbookPage() {
       return;
     }
     setOverview(body);
-    setSelectedId((cur) => cur ?? body.accounts.find((a: CashAccountSummary) => a.is_active)?.id ?? body.accounts[0]?.id ?? null);
   }
 
   async function loadDetail(id: string) {
     const res = await fetch(`/api/cashbook/accounts/${id}`);
-    if (res.ok) setDetail(await res.json());
+    if (!res.ok) return;
+    const body: Detail = await res.json();
+    setDetails((d) => ({ ...d, [id]: body }));
   }
 
   async function loadToPlace() {
@@ -63,7 +103,7 @@ export default function CashbookPage() {
   }
 
   async function refresh() {
-    await Promise.all([loadOverview(), loadToPlace(), selectedId ? loadDetail(selectedId) : null]);
+    await Promise.all([loadOverview(), loadToPlace(), currentId ? loadDetail(currentId) : null]);
   }
 
   useEffect(() => {
@@ -73,10 +113,10 @@ export default function CashbookPage() {
   }, []);
 
   useEffect(() => {
-    if (!selectedId) return;
+    if (!currentId) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- loading the newly selected account's statement
-    loadDetail(selectedId);
-  }, [selectedId]);
+    loadDetail(currentId);
+  }, [currentId]);
 
   useEffect(() => {
     if (printing) window.print();
@@ -85,42 +125,43 @@ export default function CashbookPage() {
   if (loadError) return <div className="note bad">{loadError}</div>;
   if (!overview) return <PageLoading kicker="Cashbook" figs={3} body="split" />;
 
-  const { accounts } = overview;
+  const { accounts, cashOnHand } = overview;
   const active = accounts.filter((a) => a.is_active);
-  const account = detail && detail.account.id === selectedId ? detail.account : null;
+  // The accounts in use first; dormant and closed ones fold away behind one
+  // figure, unless asked for or one of them is the account open below.
+  const inUse = active.filter((a) => !isDormant(a, todayIso));
+  const folded = accounts.filter((a) => !a.is_active || isDormant(a, todayIso));
+  const showFolded = showAll || folded.some((a) => a.id === currentId);
+  const dormantCount = folded.filter((a) => a.is_active).length;
+  const closedCount = folded.length - dormantCount;
+  const account = detail?.account ?? null;
   const statement = account ? buildCashStatement(account, detail!.entries, from || null, to || null) : null;
   const formMode: Mode = accounts.length ? mode : "new-account";
-  // Reconciliation: what the bank (wallet, cash count) should show at the
-  // end of the period, from the lines ticked off so far.
-  const asOf = to || today(timeZone);
-  const recBalance = account ? reconciledBalance(account, detail!.entries, asOf) : 0;
-  const openRows = statement ? statement.rows.filter((r) => !r.tx.reconciled_at) : [];
-  const shownRows = statement ? (openOnly ? openRows : statement.rows) : [];
-  const allShownTicked = shownRows.length > 0 && shownRows.every((r) => r.tx.reconciled_at);
-  const bankNum = parseFloat(bankBalance);
   const firstMonth = accounts.length ? accounts.map((a) => a.opening_date).sort()[0].slice(0, 7) : null;
+  const toPlaceCount = active.length ? toPlace?.items.length ?? 0 : 0;
 
-  // Ticked or unticked straight away on screen; put back if the save fails.
-  async function setReconciled(lines: CashEntry[], reconciled: boolean) {
-    if (!lines.length) return;
-    const keys = new Set(lines.map((l) => l.source + ":" + l.id));
-    const stamp = reconciled ? new Date().toISOString() : null;
-    setDetail((d) => d && { ...d, entries: d.entries.map((e) => (keys.has(e.source + ":" + e.id) ? { ...e, reconciled_at: stamp } : e)) });
-    const res = await fetch("/api/cashbook/reconcile", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ items: lines.map((l) => ({ source: l.source, id: l.id })), reconciled }),
-    });
-    if (!res.ok) {
-      const body = await res.json().catch(() => ({}));
-      toast.error(body.error || res.statusText);
-      if (selectedId) await loadDetail(selectedId);
+  // The statement's lines with each balance check in the period after the
+  // last entry it covers (every entry dated on or before its day), showing
+  // the running balance it was compared with.
+  const lines: Line[] = [];
+  if (statement && detail) {
+    const checks = detail.checks
+      .filter((c) => c.checked_on >= statement.from && (!statement.to || c.checked_on <= statement.to))
+      .sort((a, b) => a.checked_on.localeCompare(b.checked_on) || a.created_at.localeCompare(b.created_at));
+    let ci = 0;
+    let running = statement.openingBalance;
+    for (const r of statement.rows) {
+      while (ci < checks.length && checks[ci].checked_on < r.tx.occurred_on) lines.push({ kind: "check", c: checks[ci++], balance: running });
+      lines.push({ kind: "entry", r });
+      running = r.balance;
     }
+    while (ci < checks.length) lines.push({ kind: "check", c: checks[ci++], balance: running });
   }
 
   async function handleDelete(tx: CashEntry) {
     const what = tx.transfer_id ? "Remove this transfer from both accounts?" : "Remove this entry?";
-    if (!confirm(tx.reconciled_at ? `${what} It's been reconciled with the account's statement.` : what)) return;
+    const fromCheck = detail?.checks.some((c) => c.adjustment_id === tx.id);
+    if (!confirm(fromCheck ? `${what} It records the difference a balance check found, so that check will show the difference again.` : what)) return;
     const res = await fetch(`/api/cashbook/transactions/${tx.id}`, { method: "DELETE" });
     if (res.ok) {
       toast.success(tx.transfer_id ? "Transfer removed" : "Entry removed");
@@ -129,16 +170,20 @@ export default function CashbookPage() {
   }
 
   // A TMS record isn't deleted here -- that's done where it was entered.
-  // It just leaves this account and goes back to To place.
+  // It just leaves this account: back to To place, or for a trip cost, back
+  // to being a cost on its trip, counted against the trip's funds.
   async function handleUnplace(tx: CashEntry) {
-    if (!confirm("Take this out of the account? It goes back to To place, and stays recorded where it was entered.")) return;
+    const tripCost = tx.source === "trip_cost";
+    if (!confirm(tripCost
+      ? "Take this cost out of the account? It stays on its trip, counted against the trip's funds."
+      : "Take this out of the account? It goes back to To place, and stays recorded where it was entered.")) return;
     const res = await fetch("/api/cashbook/links", {
       method: "DELETE",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ source: tx.source, id: tx.id }),
     });
     if (res.ok) {
-      toast.success("Moved back to To place");
+      toast.success(tripCost ? "Taken out of the account" : "Moved back to To place");
       await refresh();
     } else {
       const body = await res.json().catch(() => ({}));
@@ -148,27 +193,55 @@ export default function CashbookPage() {
 
   return (
     <>
-      {/* Each account is a figure: its balance today, and a click opens its
-          statement below. */}
+      {/* The headline is all the company's cash in one figure. Each account
+          is a figure under it: its balance today and how its latest balance
+          check stands; a click opens its statement below. */}
       <PageBand
         kicker="Cashbook"
-        title={accounts.length ? `${active.length} account${active.length === 1 ? "" : "s"}` : "No accounts yet"}
-        sub={accounts.length
-          ? `Bank, mobile money and cash, with today's balances${toPlace?.items.length ? ` · ${toPlace.items.length} payment${toPlace.items.length === 1 ? "" : "s"} to place` : ""}`
+        title={active.length ? `${m0(cashOnHand.usd)} on hand` : accounts.length ? "All accounts closed" : "No accounts yet"}
+        sub={active.length
+          ? [
+              `In USD at the latest rates, across ${active.length} open account${active.length === 1 ? "" : "s"}`,
+              cashOnHand.missing.length ? `${cashOnHand.missing.join(", ")} left out: no exchange rate on file` : null,
+              toPlaceCount ? `${toPlaceCount} to place` : null,
+            ].filter(Boolean).join(" · ")
           : "Add each bank account, mobile money wallet and cash box with its balance on 1 November 2026."}
         actions={
           <button className="ops-cta" type="button" onClick={() => { setView("statements"); setMode("new-account"); }}>+ New account</button>
         }
         figsWrap
-        figs={accounts.map((a) => ({
-          key: a.id,
-          k: a.name,
-          v: m2(a.balance, a.currency),
-          tone: a.balance < 0 ? "bad" : undefined,
-          n: `${ACCOUNT_KIND_LABEL[a.kind]} · ${a.currency}${a.is_active ? "" : " · closed"}`,
-          on: view === "statements" && a.id === selectedId,
-          onClick: () => { setView("statements"); setSelectedId(a.id); setFrom(""); setTo(""); },
-        }))}
+        figs={[
+          ...(showFolded ? [...inUse, ...folded] : inUse).map((a) => {
+            const status = a.is_active ? checkStatus(a, todayIso) : null;
+            return {
+              key: a.id,
+              k: a.name,
+              v: m2(a.balance, a.currency),
+              tone: a.balance < 0 ? ("bad" as const) : status?.off ? ("warn" as const) : undefined,
+              n: [
+                `${ACCOUNT_KIND_LABEL[a.kind]} · ${a.currency}`,
+                !a.is_active ? "closed" : isDormant(a, todayIso) ? "dormant" : null,
+                status?.text,
+              ].filter(Boolean).join(" · "),
+              on: view === "statements" && a.id === currentId,
+              onClick: () => { setView("statements"); setSelectedId(a.id); setFrom(""); setTo(""); },
+            };
+          }),
+          ...(folded.length
+            ? [{
+                key: "more",
+                k: showFolded ? "Fewer accounts" : "More accounts",
+                v: showFolded ? "Hide" : `+${folded.length}`,
+                n: [dormantCount ? `${dormantCount} dormant` : null, closedCount ? `${closedCount} closed` : null].filter(Boolean).join(" · "),
+                on: false,
+                title: `Dormant: open, but no entry or balance check for ${DORMANT_DAYS} days. They still count in the total.`,
+                onClick: () => {
+                  if (showFolded && folded.some((a) => a.id === currentId)) setSelectedId(inUse[0]?.id ?? currentId);
+                  setShowAll(!showFolded);
+                },
+              }]
+            : []),
+        ]}
         tabs={accounts.length ? [{ key: "statements", label: "Statements" }, { key: "summary", label: "Monthly summary" }] : undefined}
         tab={view}
         onTab={(k) => setView(k as typeof view)}
@@ -178,7 +251,7 @@ export default function CashbookPage() {
         <SummaryView firstMonth={firstMonth} thisMonth={today(timeZone).slice(0, 7)} />
       ) : (
       <>
-      {toPlace && toPlace.items.length && active.length ? (
+      {toPlace && toPlaceCount ? (
         <ToPlacePanel list={toPlace} accounts={active} onPlaced={refresh} />
       ) : null}
 
@@ -219,44 +292,11 @@ export default function CashbookPage() {
                     <div className={"v" + (statement.closingBalance < 0 ? " neg" : "")}>{m2(statement.closingBalance, account.currency)}</div>
                   </div>
                 </div>
-                <div className="rec-bar">
-                  <div className="rec-fig">
-                    <div className="k">Reconciled balance · {asOf}</div>
-                    <div className="v">{m2(recBalance, account.currency)}</div>
-                    <div className="r-min">
-                      {openRows.length ? `${openRows.length} line${openRows.length === 1 ? "" : "s"} in this period not reconciled yet` : "Every line in this period is reconciled"}
-                    </div>
-                  </div>
-                  <div className="field rec-bank">
-                    <label htmlFor="cbBank">The account&apos;s own statement says</label>
-                    <input id="cbBank" type="number" inputMode="decimal" step="0.01" placeholder={`${account.currency} on ${asOf}`} value={bankBalance} onChange={(e) => setBankBalance(e.target.value)} />
-                    {Number.isFinite(bankNum) ? (
-                      <div className={"hint rec-diff" + (Math.abs(bankNum - recBalance) < 0.005 ? " ok" : "")}>
-                        {Math.abs(bankNum - recBalance) < 0.005
-                          ? "Matches the reconciled balance."
-                          : `Difference ${m2(Math.round((bankNum - recBalance) * 100) / 100, account.currency)}: tick the lines that appear on it.`}
-                      </div>
-                    ) : null}
-                  </div>
-                  <button type="button" className={"chip" + (openOnly ? " on" : "")} onClick={() => setOpenOnly((v) => !v)}>
-                    Not reconciled only
-                  </button>
-                </div>
               </div>
               <div className="stmt-wrap cb-stmt-wrap">
                 <table className="stmt cb-stmt">
                   <thead>
                     <tr>
-                      <th className="rec-col">
-                        <input
-                          type="checkbox"
-                          checked={allShownTicked}
-                          disabled={!shownRows.length}
-                          onChange={() => setReconciled(shownRows.filter((r) => !!r.tx.reconciled_at === allShownTicked).map((r) => r.tx), !allShownTicked)}
-                          aria-label={allShownTicked ? "Untick every line shown" : "Tick every line shown as reconciled"}
-                          title="Reconciled with the account's own statement"
-                        />
-                      </th>
                       <th className="date-col">Date</th>
                       <th className="desc">Description</th>
                       <th className="num">Money in (Dr)<span className="cur">{account.currency}</span></th>
@@ -267,7 +307,6 @@ export default function CashbookPage() {
                   </thead>
                   <tbody>
                     <tr className="bf">
-                      <td />
                       <td className="mono date-col">{statement.from}</td>
                       <td className="desc">
                         <span className="when">{statement.from}</span>
@@ -278,47 +317,67 @@ export default function CashbookPage() {
                       <td className={"num" + (statement.openingBalance < 0 ? " neg" : "")}>{n2(statement.openingBalance)}</td>
                       <td />
                     </tr>
-                    {shownRows.map((r) => (
-                      <tr key={r.tx.source + r.tx.id} className={r.tx.reconciled_at ? "rec" : undefined}>
-                        <td className="rec-col">
-                          <input
-                            type="checkbox"
-                            checked={!!r.tx.reconciled_at}
-                            onChange={(e) => setReconciled([r.tx], e.target.checked)}
-                            aria-label={`Reconciled: ${entryLabel(r.tx, "en")} on ${r.tx.occurred_on}`}
-                            title="Reconciled with the account's own statement"
-                          />
-                        </td>
-                        <td className="mono date-col">{r.tx.occurred_on}</td>
-                        <td className="desc">
-                          <span className="when">{r.tx.occurred_on}</span>
-                          <span className={"pill " + pillTone(r.tx)}>{entryLabel(r.tx, "en")}</span>{" "}
-                          {r.tx.source === "manual" ? (
-                            <>
-                              {r.tx.counterparty ? <b style={{ fontWeight: 600 }}>{r.tx.counterparty}</b> : null}
-                              {r.tx.description ? (r.tx.counterparty ? " — " : "") + r.tx.description : null}
-                            </>
-                          ) : (
-                            entryText(r.tx, "en", account.currency)
-                          )}
-                          {r.tx.reference ? <div className="r-mono">{r.tx.reference}</div> : null}
-                        </td>
-                        <td className="num">{r.moneyIn ? n2(r.moneyIn) : ""}</td>
-                        <td className="num">{r.moneyOut ? n2(r.moneyOut) : ""}</td>
-                        <td className={"num" + (r.balance < 0 ? " neg" : "")}>{n2(r.balance)}</td>
-                        <td className="act-col">
-                          {r.tx.source === "manual" ? (
-                            <button className="x" type="button" title="Remove this entry" onClick={() => handleDelete(r.tx)}>✕</button>
-                          ) : (
-                            <button className="x" type="button" title="Take out of this account (back to To place)" onClick={() => handleUnplace(r.tx)}>↩</button>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
+                    {lines.map((l) => {
+                      if (l.kind === "check") {
+                        const gap = cents(l.c.counted - l.balance);
+                        return (
+                          <tr key={"chk" + l.c.id} className="chk">
+                            <td className="mono date-col">{l.c.checked_on}</td>
+                            <td className="desc">
+                              <span className="when">{l.c.checked_on}</span>
+                              <span className="pill">Balance check</span>{" "}
+                              Counted {n2(l.c.counted)}
+                              {" · "}
+                              {isOff(gap) ? <span className="off">off by {signed(gap)}</span> : <span className="ok">matches ✓</span>}
+                              {l.c.note ? " — " + l.c.note : null}
+                            </td>
+                            <td className="num" />
+                            <td className="num" />
+                            <td className={"num" + (l.balance < 0 ? " neg" : "")}>{n2(l.balance)}</td>
+                            <td className="act-col" />
+                          </tr>
+                        );
+                      }
+                      const r = l.r;
+                      return (
+                        <tr key={r.tx.source + r.tx.id}>
+                          <td className="mono date-col">{r.tx.occurred_on}</td>
+                          <td className="desc">
+                            <span className="when">{r.tx.occurred_on}</span>
+                            <span className={"pill " + pillTone(r.tx)}>{entryLabel(r.tx, "en")}</span>{" "}
+                            {r.tx.source === "manual" ? (
+                              <>
+                                {r.tx.counterparty ? <b style={{ fontWeight: 600 }}>{r.tx.counterparty}</b> : null}
+                                {r.tx.description ? (r.tx.counterparty ? " — " : "") + r.tx.description : null}
+                              </>
+                            ) : (
+                              entryText(r.tx, "en", account.currency)
+                            )}
+                            {r.tx.reference ? <div className="r-mono">{r.tx.reference}</div> : null}
+                          </td>
+                          <td className="num">{r.moneyIn ? n2(r.moneyIn) : ""}</td>
+                          <td className="num">{r.moneyOut ? n2(r.moneyOut) : ""}</td>
+                          <td className={"num" + (r.balance < 0 ? " neg" : "")}>{n2(r.balance)}</td>
+                          <td className="act-col">
+                            {r.tx.source === "manual" ? (
+                              <button className="x" type="button" title="Remove this entry" onClick={() => handleDelete(r.tx)}>✕</button>
+                            ) : (
+                              <button
+                                className="x"
+                                type="button"
+                                title={r.tx.source === "trip_cost" ? "Take out of this account (stays on its trip)" : "Take out of this account (back to To place)"}
+                                onClick={() => handleUnplace(r.tx)}
+                              >
+                                ↩
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                   <tfoot>
                     <tr>
-                      <td />
                       <td className="date-col" />
                       <td className="desc">Totals</td>
                       <td className="num">{n2(statement.totalIn)}</td>
@@ -328,11 +387,7 @@ export default function CashbookPage() {
                     </tr>
                   </tfoot>
                 </table>
-                {!statement.rows.length ? (
-                  <div className="empty">No entries in this period.</div>
-                ) : !shownRows.length ? (
-                  <div className="empty">Every line in this period is reconciled.</div>
-                ) : null}
+                {!lines.length ? <div className="empty">No entries in this period.</div> : null}
               </div>
             </>
           ) : accounts.length ? (
@@ -362,8 +417,15 @@ export default function CashbookPage() {
                 <button type="button" className={formMode === "in" ? "on" : ""} onClick={() => setMode("in")}>Money in</button>
                 <button type="button" className={formMode === "out" ? "on" : ""} onClick={() => setMode("out")}>Money out</button>
                 <button type="button" className={formMode === "transfer" ? "on" : ""} onClick={() => setMode("transfer")}>Transfer</button>
+                <button type="button" className={formMode === "check" ? "on" : ""} onClick={() => setMode("check")}>Check balance</button>
               </div>
-              {!active.length ? (
+              {formMode === "check" ? (
+                account && detail ? (
+                  <CheckForm key={account.id} account={account} entries={detail.entries} checks={detail.checks} onSaved={refresh} />
+                ) : (
+                  <LoadingRows rows={4} />
+                )
+              ) : !active.length ? (
                 <div className="empty">All accounts are closed. Reopen one or add a new account.</div>
               ) : formMode === "transfer" ? (
                 <TransferForm accounts={active} defaultFromId={account?.is_active ? account.id : active[0].id} onSaved={refresh} />
@@ -386,6 +448,164 @@ export default function CashbookPage() {
 
       {printing && account ? (
         <StatementPrintSheet account={account} statement={printing} lang={printLang} onDone={() => setPrinting(null)} />
+      ) : null}
+    </>
+  );
+}
+
+// A balance check on the account open in the statement: what the bank app,
+// wallet or cash count says on a day, beside the cashbook's balance for that
+// day. Any difference is recorded in the same step as an entry with a
+// category (or the check is saved with the difference showing, to look for
+// the missing entries first). Under it, the account's recent checks, each
+// with how it stands now; removing one also removes the entry it recorded.
+function CheckForm({
+  account,
+  entries,
+  checks,
+  onSaved,
+}: {
+  account: CashAccount;
+  entries: CashEntry[];
+  checks: CashBalanceCheck[];
+  onSaved: () => Promise<void>;
+}) {
+  const todayIso = today(useCompanyTimeZone());
+  const [checkedOn, setCheckedOn] = useState(todayIso);
+  const [counted, setCounted] = useState("");
+  const [category, setCategory] = useState<string | null>(null);
+  const [note, setNote] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const cur = account.currency;
+  const book = balanceOn(account, entries, checkedOn);
+  const countedNum = Number(counted);
+  const hasCount = counted.trim() !== "" && Number.isFinite(countedNum);
+  const diff = hasCount ? cents(countedNum - book) : 0;
+  const off = hasCount && isOff(diff);
+  const suggestions = diff < 0
+    ? [account.kind === "cash" ? "Cash difference" : "Bank charges", "Other expense"]
+    : ["Cash difference", "Owner capital", "Other income"];
+  const cat = (category ?? suggestions[0]).trim();
+  const source = account.kind === "cash" ? "the cash count" : account.kind === "mobile_money" ? "the wallet" : "the bank app or statement";
+  const validDay = /^\d{4}-\d{2}-\d{2}$/.test(checkedOn) && checkedOn >= account.opening_date && checkedOn <= todayIso;
+
+  async function save(record: boolean) {
+    setSaving(true);
+    setError(null);
+    const res = await fetch("/api/cashbook/checks", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ accountId: account.id, checkedOn, counted: countedNum, category: record ? cat : null, note }),
+    });
+    setSaving(false);
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) return setError(body.error || res.statusText);
+    const d = Number(body.difference) || 0;
+    toast.success(!isOff(d) ? `${account.name} matches` : record ? `Check saved · ${m2(Math.abs(d), cur)} recorded as ${cat}` : `Check saved · off by ${signed(d)} ${cur}`);
+    setCounted("");
+    setCategory(null);
+    setNote("");
+    await onSaved();
+  }
+
+  async function remove(c: CashBalanceCheck) {
+    if (!confirm(c.adjustment_id ? "Remove this check and the entry it recorded for its difference?" : "Remove this check?")) return;
+    const res = await fetch(`/api/cashbook/checks/${c.id}`, { method: "DELETE" });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) return toast.error(body.error || res.statusText);
+    toast.success("Check removed");
+    await onSaved();
+  }
+
+  if (!account.is_active) {
+    return <div className="empty">{account.name} is closed, so its balance isn&apos;t checked any more.</div>;
+  }
+
+  return (
+    <>
+      <form className="panel-body" onSubmit={(e) => { e.preventDefault(); save(off); }}>
+        {error ? <div className="note bad">{error}</div> : null}
+        <div className="d-hint" style={{ marginBottom: 12 }}>
+          Check <b>{account.name}</b>: type what {source} says. Once a week keeps every account right.
+        </div>
+        <div className="row">
+          <div className="field">
+            <label htmlFor="ckDate">On</label>
+            <input id="ckDate" type="date" min={account.opening_date} max={todayIso} value={checkedOn} onChange={(e) => setCheckedOn(e.target.value)} />
+          </div>
+          <div className="field">
+            <label htmlFor="ckCounted">It says ({cur})</label>
+            <input id="ckCounted" type="number" inputMode="decimal" step="0.01" value={counted} onChange={(e) => setCounted(e.target.value)} />
+          </div>
+        </div>
+        <div className="chk-compare">
+          <div>
+            <div className="k">Cashbook on {validDay ? shortDay(checkedOn) : "that day"}</div>
+            <div className={"v" + (book < 0 ? " neg" : "")}>{m2(book, cur)}</div>
+          </div>
+          <div>
+            <div className="k">Difference</div>
+            <div className={"v" + (!hasCount ? "" : off ? " off" : " ok")}>
+              {!hasCount ? "—" : off ? `${signed(diff)}` : "Matches ✓"}
+            </div>
+          </div>
+        </div>
+        {off ? (
+          <>
+            <div className="field">
+              <label htmlFor="ckCat">Record the {diff < 0 ? "shortfall" : "extra"} of {m2(Math.abs(diff), cur)} as</label>
+              <input id="ckCat" type="text" list="ckCats" value={category ?? suggestions[0]} onChange={(e) => setCategory(e.target.value)} />
+              <datalist id="ckCats">
+                {Array.from(new Set([...suggestions, ...DEFAULT_CATEGORIES[diff < 0 ? "out" : "in"]])).map((c) => <option key={c} value={c} />)}
+              </datalist>
+              <div className="chips chk-cats" style={{ marginTop: 6 }}>
+                {suggestions.map((c) => (
+                  <button key={c} type="button" className={"chip" + (cat === c ? " on" : "")} onClick={() => setCategory(c)}>{c}</button>
+                ))}
+              </div>
+              <div className="hint">
+                {diff < 0
+                  ? "If a payment out is missing from the cashbook, record it instead and check again."
+                  : "If this money came from another of your accounts, record the transfer instead and check again."}
+              </div>
+            </div>
+          </>
+        ) : null}
+        <div className="field">
+          <label htmlFor="ckNote">Note</label>
+          <input id="ckNote" type="text" placeholder="Optional" value={note} onChange={(e) => setNote(e.target.value)} />
+        </div>
+        <button className="primary" type="submit" disabled={saving || !hasCount || !validDay || (off && !cat)}>
+          {saving ? "Saving…" : !hasCount ? "Save check" : off ? `Record ${signed(diff)} as ${cat || "…"} and save` : "Save check: it matches"}
+        </button>
+        {off ? (
+          <button className="ghost" type="button" disabled={saving || !validDay} onClick={() => save(false)}>
+            Save check only, and look for the missing entries
+          </button>
+        ) : null}
+      </form>
+      {checks.length ? (
+        <div className="panel-body" style={{ paddingTop: 0 }}>
+          <div className="r-min" style={{ marginBottom: 4 }}>Recent checks</div>
+          <ul className="chk-hist">
+            {checks.slice(0, 8).map((c) => {
+              const gap = cents(c.counted - balanceOn(account, entries, c.checked_on));
+              return (
+                <li key={c.id}>
+                  <span className="d">{shortDay(c.checked_on)}</span>
+                  <span className="t">
+                    {m2(c.counted, cur)} · {isOff(gap) ? <span className="off">off by {signed(gap)}</span> : <span className="ok">matches ✓</span>}
+                    {c.adjustment_category ? <> · difference recorded as {c.adjustment_category}</> : null}
+                    {c.checked_by_email ? <div className="r-min">{c.checked_by_email}</div> : null}
+                  </span>
+                  <button className="x" type="button" title="Remove this check" onClick={() => remove(c)}>✕</button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
       ) : null}
     </>
   );
@@ -806,7 +1026,7 @@ function SummaryView({ firstMonth, thisMonth }: { firstMonth: string; thisMonth:
             </table>
           </div>
           <div className="panel-body bar-note">
-            Each line in USD at the rate locked when it was entered; customer payments in other currencies at the rate on file the day they arrived. Trip costs paid from a driver&apos;s float aren&apos;t here: they&apos;re inside the trip allocations.
+            Each line in USD at the rate locked when it was entered; customer payments in other currencies at the rate on file the day they arrived. Trip costs aren&apos;t here unless one was paid straight from an account: the rest are inside the trip allocations.
           </div>
         </Refreshing>
       )}
@@ -814,12 +1034,13 @@ function SummaryView({ firstMonth, thisMonth }: { firstMonth: string; thisMonth:
   );
 }
 
-// TMS records the cashbook takes that aren't in an account yet: anything
-// entered by someone who can't see the cashbook, anything left as "decide
-// later", everything from before these links existed, and anything taken
-// back out of a statement. Tick them and pick the account they went
-// through. Several at once must be in the account's currency; one in
-// another currency also needs the amount as it went through the account.
+// Customer payments, trip allocations and truck costs that aren't in an
+// account yet: anything entered by someone who can't see the cashbook,
+// anything left as "decide later", and anything taken back out of a
+// statement. Trip costs never wait here (see /api/cashbook/links). Tick
+// them and pick the account they went through. Several at once must be in
+// the account's currency; one in another currency also needs the amount as
+// it went through the account.
 function ToPlacePanel({ list, accounts, onPlaced }: {
   list: ToPlaceList;
   accounts: CashAccountSummary[];
@@ -903,7 +1124,7 @@ function ToPlacePanel({ list, accounts, onPlaced }: {
       </div>
       <div className="panel-body" style={{ paddingBottom: 6 }}>
         <div className="d-hint" style={{ marginBottom: currencies.length > 1 ? 10 : 0 }}>
-          Payments, office/agent/card costs, allocations and truck costs that aren&apos;t in an account yet. Tick them and pick the account they went through.
+          Customer payments, trip allocations and truck costs that aren&apos;t in an account yet. Tick them and pick the account they went through.
         </div>
         {currencies.length > 1 ? (
           <div className="chips">

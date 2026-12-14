@@ -3018,30 +3018,6 @@ table.stmt tfoot td {
   border-bottom: none
 }
 
-/* cashbook reconciliation: the tick column, ticked lines, and the bar
-   comparing the reconciled balance with the account's own statement */
-table.stmt .rec-col {
-  width: 30px;
-  padding-right: 0;
-  text-align: center
-}
-
-table.stmt .rec-col input {
-  width: 15px;
-  height: 15px;
-  margin-top: 1px;
-  accent-color: var(--settled);
-  cursor: pointer
-}
-
-table.stmt tr.rec td {
-  color: var(--ink-soft)
-}
-
-table.stmt tr.rec td .pill {
-  opacity: .75
-}
-
 /* Cashbook statement. Amounts carry no currency code (each header names it
    once) and run a size smaller, so with three money columns of TZS-sized
    figures the description still gets a readable width. A panel too narrow
@@ -3106,17 +3082,34 @@ table.cb-stmt .when {
   }
 }
 
-.rec-bar {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto;
-  gap: 12px 16px;
-  align-items: end;
-  margin-top: 14px;
-  padding-top: 12px;
-  border-top: 1px dashed var(--rule)
+/* A balance check in the statement: what was counted that day, after the
+   last line it covers. Shaded so it reads as a marker, not money. */
+table.cb-stmt tr.chk td {
+  background: var(--stamp-wash);
+  border-top: 1px dashed var(--rule);
+  font-size: 12.5px
 }
 
-.rec-fig .k {
+table.cb-stmt tr.chk .ok {
+  color: var(--settled);
+  font-weight: 600
+}
+
+table.cb-stmt tr.chk .off {
+  color: var(--waiting);
+  font-weight: 600
+}
+
+/* The balance check form: the cashbook's figure for the day beside what
+   was counted, the difference, and the account's recent checks. */
+.chk-compare {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+  margin: 2px 0 12px
+}
+
+.chk-compare .k {
   font-family: var(--mono);
   font-size: 9.5px;
   letter-spacing: .12em;
@@ -3124,7 +3117,7 @@ table.cb-stmt .when {
   color: var(--ink-soft)
 }
 
-.rec-fig .v {
+.chk-compare .v {
   font-family: var(--mono);
   font-size: 15px;
   font-weight: 600;
@@ -3132,26 +3125,53 @@ table.cb-stmt .when {
   margin-top: 2px
 }
 
-.rec-bar .rec-bank {
-  margin-bottom: 0
-}
-
-.rec-bar .rec-diff {
-  color: var(--waiting)
-}
-
-.rec-bar .rec-diff.ok {
+.chk-compare .v.ok {
   color: var(--settled)
 }
 
-@media (max-width: 720px) {
-  .rec-bar {
-    grid-template-columns: minmax(0, 1fr)
-  }
+.chk-compare .v.off {
+  color: var(--waiting)
+}
 
-  .rec-bar .chip {
-    justify-self: start
-  }
+.chk-cats {
+  margin-bottom: 8px
+}
+
+ul.chk-hist {
+  list-style: none;
+  margin: 0;
+  padding: 0
+}
+
+ul.chk-hist li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 7px 0;
+  border-top: 1px solid var(--rule-soft);
+  font-size: 12.5px
+}
+
+ul.chk-hist li .d {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--ink-soft);
+  flex: none
+}
+
+ul.chk-hist li .t {
+  flex: 1;
+  min-width: 0
+}
+
+ul.chk-hist li .ok {
+  color: var(--settled);
+  font-weight: 600
+}
+
+ul.chk-hist li .off {
+  color: var(--waiting);
+  font-weight: 600
 }
 
 /* cashbook monthly summary */

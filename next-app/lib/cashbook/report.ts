@@ -10,7 +10,7 @@ const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 export const isMonth = (v: unknown): v is string => typeof v === "string" && MONTH.test(v);
 
 export const ENTRY_COLUMNS =
-  "id, account_id, occurred_on, direction, amount, category, counterparty, description, reference, transfer_id, source, detail, paid_by, trip_id, trip_no, record_amount, record_currency, amount_usd, reconciled_at, created_at";
+  "id, account_id, occurred_on, direction, amount, category, counterparty, description, reference, transfer_id, source, detail, paid_by, trip_id, trip_no, record_amount, record_currency, amount_usd, created_at";
 
 // Everything the summary and the export need: the accounts, every
 // statement line up to a day (earlier ones carry balances forward), and
@@ -48,4 +48,20 @@ export async function loadCashbook(admin: SupabaseClient, orgId: string, upTo: s
   }
 
   return { accounts: (accounts.data ?? []) as CashAccount[], entries, rates: rates.rows };
+}
+
+// Each account's latest balance check on or before a day, for the export.
+export async function loadLatestChecks(admin: SupabaseClient, orgId: string, upTo: string) {
+  const { data, error } = await admin
+    .from("cash_balance_checks")
+    .select("account_id, checked_on, counted")
+    .eq("org_id", orgId)
+    .lte("checked_on", upTo)
+    .order("checked_on", { ascending: false })
+    .order("created_at", { ascending: false })
+    .limit(5000);
+  if (error) throw new Error(error.message);
+  const latest = new Map<string, { checked_on: string; counted: number }>();
+  for (const c of data ?? []) if (!latest.has(c.account_id)) latest.set(c.account_id, { checked_on: c.checked_on, counted: Number(c.counted) });
+  return latest;
 }

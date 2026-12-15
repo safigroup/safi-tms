@@ -7,7 +7,8 @@ import { buildCashSummary, entryUsd, monthBounds, monthLabel, rateLookup, type F
 
 // The cashbook as an Excel workbook for the accountant, for a range of
 // months: the monthly summary in USD, every statement line in the period,
-// and each account's balances at the start and end. English or French.
+// and each account's balances at the start and end with its latest balance
+// check. English or French.
 
 const WORDS = {
   en: {
@@ -33,15 +34,14 @@ const WORDS = {
     description: "Description",
     reference: "Reference",
     trip: "Trip",
-    reconciled: "Reconciled",
-    yes: "Yes",
-    no: "No",
     kind: "Kind",
     openingDate: "Opening date",
     openingBalance: "Opening balance",
     balanceStart: "Balance at start of period",
     balanceEnd: "Balance at end of period",
-    reconciledBalance: "Reconciled balance at end",
+    lastCheck: "Last balance check",
+    counted: "Counted then",
+    checkDifference: "Difference now",
     kinds: { bank: "Bank", mobile_money: "Mobile money", cash: "Cash" },
   },
   fr: {
@@ -67,15 +67,14 @@ const WORDS = {
     description: "Libellé",
     reference: "Référence",
     trip: "Voyage",
-    reconciled: "Rapproché",
-    yes: "Oui",
-    no: "Non",
     kind: "Nature",
     openingDate: "Date d'ouverture",
     openingBalance: "Solde d'ouverture",
     balanceStart: "Solde en début de période",
     balanceEnd: "Solde en fin de période",
-    reconciledBalance: "Solde rapproché en fin de période",
+    lastCheck: "Dernier contrôle du solde",
+    counted: "Solde constaté",
+    checkDifference: "Écart à ce jour",
     kinds: { bank: "Banque", mobile_money: "Mobile money", cash: "Caisse" },
   },
 } as const;
@@ -95,12 +94,14 @@ export async function buildCashbookWorkbook(input: {
   accounts: CashAccount[];
   entries: CashEntry[]; // every line up to the end of the period
   rates: FxRow[];
+  // each account's latest balance check up to the end of the period
+  checks: Map<string, { checked_on: string; counted: number }>;
   fromMonth: string;
   toMonth: string;
   lang: PrintLang;
   company: string;
 }): Promise<Buffer> {
-  const { accounts, entries, rates, fromMonth, toMonth, lang, company } = input;
+  const { accounts, entries, rates, checks, fromMonth, toMonth, lang, company } = input;
   const w = WORDS[lang];
   const first = monthBounds(fromMonth).first;
   const last = monthBounds(toMonth).last;
@@ -138,7 +139,7 @@ export async function buildCashbookWorkbook(input: {
   // --- Entries in the period, every account
   const inPeriod = entries.filter((e) => e.occurred_on >= first && e.occurred_on <= last);
   const entryRows: Row[] = [
-    [w.date, w.account, w.currency, w.moneyIn, w.moneyOut, w.usd, w.type, w.description, w.reference, w.trip, w.reconciled].map((h, i) => ({
+    [w.date, w.account, w.currency, w.moneyIn, w.moneyOut, w.usd, w.type, w.description, w.reference, w.trip].map((h, i) => ({
       value: h,
       ...HEAD,
       ...(i >= 3 && i <= 5 ? { align: "right" as const } : {}),
@@ -158,16 +159,15 @@ export async function buildCashbookWorkbook(input: {
       text(entryText(e, lang, currency)),
       text(e.reference),
       text(e.trip_no),
-      e.reconciled_at ? w.yes : w.no,
     ]);
   }
 
   // --- Accounts: balances at the start and end of the period, own currency
   const accountRows: Row[] = [
-    [w.account, w.kind, w.currency, w.openingDate, w.openingBalance, w.balanceStart, w.moneyIn, w.moneyOut, w.balanceEnd, w.reconciledBalance].map((h, i) => ({
+    [w.account, w.kind, w.currency, w.openingDate, w.openingBalance, w.balanceStart, w.moneyIn, w.moneyOut, w.balanceEnd, w.lastCheck, w.counted, w.checkDifference].map((h, i) => ({
       value: h,
       ...HEAD,
-      ...(i >= 4 ? { align: "right" as const } : {}),
+      ...(i >= 4 && i !== 9 ? { align: "right" as const } : {}),
     })),
   ];
   for (const a of accounts) {
@@ -177,7 +177,10 @@ export async function buildCashbookWorkbook(input: {
     const during = mine.filter((e) => e.occurred_on >= first && e.occurred_on <= last);
     const moneyIn = cents(during.filter((e) => e.direction === "in").reduce((t, e) => t + Number(e.amount), 0));
     const moneyOut = cents(during.filter((e) => e.direction === "out").reduce((t, e) => t + Number(e.amount), 0));
-    const reconciled = cents(opening + mine.filter((e) => e.reconciled_at).reduce((t, e) => t + signed(e), 0));
+    // the latest balance check up to the period's end, and how far it's out
+    // as the entries stand now
+    const check = checks.get(a.id);
+    const checkGap = check ? cents(check.counted - opening - mine.filter((e) => e.occurred_on <= check.checked_on).reduce((t, e) => t + signed(e), 0)) : null;
     accountRows.push([
       text(a.name, true),
       text(w.kinds[a.kind]),
@@ -188,14 +191,16 @@ export async function buildCashbookWorkbook(input: {
       num(moneyIn),
       num(moneyOut),
       a.opening_date > last ? null : num(cents(start + moneyIn - moneyOut)),
-      num(reconciled),
+      check ? day(check.checked_on) : null,
+      check ? num(check.counted) : null,
+      checkGap === null ? null : num(checkGap),
     ]);
   }
 
   const widths = (n: number[]) => n.map((width) => ({ width }));
   return writeXlsxFile([
     { sheet: w.summary, data: summary, columns: widths([44, ...s.months.map(() => 14), 16]), stickyRowsCount: 0 },
-    { sheet: w.entries, data: entryRows, columns: widths([12, 24, 9, 15, 15, 16, 20, 60, 18, 16, 11]), stickyRowsCount: 1 },
-    { sheet: w.accounts, data: accountRows, columns: widths([26, 14, 9, 14, 16, 22, 16, 16, 22, 26]), stickyRowsCount: 1 },
+    { sheet: w.entries, data: entryRows, columns: widths([12, 24, 9, 15, 15, 16, 20, 60, 18, 16]), stickyRowsCount: 1 },
+    { sheet: w.accounts, data: accountRows, columns: widths([26, 14, 9, 14, 16, 22, 16, 16, 22, 20, 16, 16]), stickyRowsCount: 1 },
   ]).toBuffer();
 }

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getAuthedOrgContext } from "@/lib/auth/getAuthedOrgContext";
 import { CAN_USE_CASHBOOK } from "@/lib/auth/permissions";
-import { isMonth, loadCashbook } from "@/lib/cashbook/report";
+import { isMonth, loadCashbook, loadLatestChecks } from "@/lib/cashbook/report";
 import { monthBounds } from "@/lib/cashbook/summary";
 import { buildCashbookWorkbook } from "@/lib/cashbook/workbook";
 
@@ -26,8 +26,12 @@ export async function GET(request: Request) {
   const lang = q.get("lang") === "fr" ? "fr" : "en";
 
   try {
-    const { accounts, entries, rates } = await loadCashbook(ctx.admin, ctx.orgId, monthBounds(to).last);
-    const file = await buildCashbookWorkbook({ accounts, entries, rates, fromMonth: from, toMonth: to, lang, company: ctx.orgName });
+    const last = monthBounds(to).last;
+    const [{ accounts, entries, rates }, checks] = await Promise.all([
+      loadCashbook(ctx.admin, ctx.orgId, last),
+      loadLatestChecks(ctx.admin, ctx.orgId, last),
+    ]);
+    const file = await buildCashbookWorkbook({ accounts, entries, rates, checks, fromMonth: from, toMonth: to, lang, company: ctx.orgName });
     const name = `cashbook-${from}${from === to ? "" : `-to-${to}`}.xlsx`;
     return new Response(new Uint8Array(file), {
       headers: {

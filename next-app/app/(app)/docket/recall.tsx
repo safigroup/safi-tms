@@ -311,9 +311,10 @@ export function RecallPanel({ trip, existing, fx, curOpts, timeZone, onSaved }: 
   );
 }
 
-// "Paid from" for the ticked office, agent and card costs in one currency.
+// "Paid from" for the ticked office, agent and card costs in one currency:
+// optional, as on a single cost.
 function AccountPick({ currency, onChange }: { currency: string; onChange: (id: string | null) => void }) {
-  const choice = useCashAccountChoice("out", currency);
+  const choice = useCashAccountChoice("out", currency, { optional: true });
   useEffect(() => {
     onChange(choice.submitted);
   }, [choice.submitted, onChange]);

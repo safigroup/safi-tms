@@ -6,10 +6,11 @@ import { getOrgCashAccount, rateToUsd } from "@/lib/cashbook/server";
 
 const PAGE = 1000;
 
-// One account and every line of its statement -- manual entries and the
-// TMS records placed in it (the cash_entries view). Paged because the API
-// caps a single read at 1,000 rows and a statement needs every earlier
-// movement to carry its balance forward correctly.
+// One account, every line of its statement -- manual entries and the TMS
+// records placed in it (the cash_entries view) -- and its balance checks,
+// newest first. Paged because the API caps a single read at 1,000 rows and
+// a statement needs every earlier movement to carry its balance forward
+// correctly.
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ id: string }> },
@@ -32,7 +33,7 @@ export async function GET(
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await ctx.admin
       .from("cash_entries")
-      .select("id, account_id, occurred_on, direction, amount, category, counterparty, description, reference, transfer_id, source, detail, paid_by, trip_id, trip_no, record_amount, record_currency, amount_usd, reconciled_at, created_at")
+      .select("id, account_id, occurred_on, direction, amount, category, counterparty, description, reference, transfer_id, source, detail, paid_by, trip_id, trip_no, record_amount, record_currency, amount_usd, created_at")
       .eq("org_id", ctx.orgId)
       .eq("account_id", id)
       .order("occurred_on")
@@ -46,7 +47,38 @@ export async function GET(
     if (!data || data.length < PAGE) break;
   }
 
-  return NextResponse.json({ account, entries });
+  const { data: checks, error: checksError } = await ctx.admin
+    .from("cash_balance_checks")
+    .select("id, account_id, checked_on, counted, book_balance, adjustment_id, note, checked_by, created_at, cash_transactions(category)")
+    .eq("org_id", ctx.orgId)
+    .eq("account_id", id)
+    .order("checked_on", { ascending: false })
+    .order("created_at", { ascending: false })
+    .limit(200);
+  if (checksError) {
+    return NextResponse.json({ error: checksError.message }, { status: 400 });
+  }
+
+  const userIds = Array.from(new Set((checks ?? []).map((c) => c.checked_by).filter((u): u is string => !!u)));
+  const emailById = new Map<string, string>();
+  await Promise.all(
+    userIds.map(async (uid) => {
+      const { data } = await ctx.admin.auth.admin.getUserById(uid);
+      if (data.user?.email) emailById.set(uid, data.user.email);
+    }),
+  );
+
+  return NextResponse.json({
+    account,
+    entries,
+    checks: (checks ?? []).map(({ checked_by, cash_transactions, ...c }) => ({
+      ...c,
+      counted: Number(c.counted),
+      book_balance: Number(c.book_balance),
+      adjustment_category: (Array.isArray(cash_transactions) ? cash_transactions[0] : cash_transactions)?.category ?? null,
+      checked_by_email: checked_by ? emailById.get(checked_by) ?? null : null,
+    })),
+  });
 }
 
 // How many statement lines an account has, optionally only those dated

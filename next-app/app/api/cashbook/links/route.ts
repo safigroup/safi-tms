@@ -13,9 +13,15 @@ import { getOrgCashAccount, isLinkSource, LINK_TABLE } from "@/lib/cashbook/serv
 
 const LIMIT = 1000;
 
-// The "To place" list: records the cashbook can take that aren't in an
-// account yet, from the day the earliest account opened -- anything older
-// is already in the opening balances.
+// The "To place" list: customer payments, trip advances and truck costs
+// that aren't in an account yet, from the day the earliest account opened
+// -- anything older is already in the opening balances.
+//
+// Trip costs aren't on it. A trip's money leaves an account once, as its
+// advance; the costs are tracked against that advance on the Cost docket,
+// whoever paid them. One paid straight from an account (a bank transfer to
+// a clearing agent) can still be put in it when it's entered, and taken
+// back out of a statement, but it's never a to-do here.
 export async function GET() {
   const ctx = await getAuthedOrgContext();
   if (!ctx.ok) {
@@ -39,6 +45,7 @@ export async function GET() {
     .select("source, id, occurred_on, direction, record_amount, record_currency, category, counterparty, description, reference, detail, paid_by, trip_id, trip_no")
     .eq("org_id", ctx.orgId)
     .is("cash_account_id", null)
+    .neq("source", "trip_cost")
     .gte("occurred_on", first.opening_date)
     .order("occurred_on")
     .order("created_at")
@@ -97,7 +104,8 @@ export async function POST(request: Request) {
   return NextResponse.json({ placed, errors }, { status: placed ? 200 : 400 });
 }
 
-// Take a record back out of its account and onto the "To place" list.
+// Take a record back out of its account: onto the "To place" list, or for
+// a trip cost, back to being just a cost on its trip.
 export async function DELETE(request: Request) {
   const ctx = await getAuthedOrgContext();
   if (!ctx.ok) {

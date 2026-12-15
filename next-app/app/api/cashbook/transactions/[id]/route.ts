@@ -35,10 +35,8 @@ export async function DELETE(
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 400 });
   }
-  // their reconciliation ticks go with them
-  const ids = (gone ?? []).map((g) => g.id);
-  if (ids.length) {
-    await ctx.admin.from("cash_reconciliations").delete().eq("org_id", ctx.orgId).eq("source", "manual").in("record_id", ids);
+  if (!gone?.length) {
+    return NextResponse.json({ error: "transaction not found" }, { status: 404 });
   }
   return NextResponse.json({ ok: true });
 }

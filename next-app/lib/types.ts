@@ -238,8 +238,31 @@ export type CashAccount = {
   is_active: boolean;
 };
 
-// Returned by GET /api/cashbook -- the account plus its balance today.
-export type CashAccountSummary = CashAccount & { balance: number };
+// Returned by GET /api/cashbook -- the account plus its balance today, the
+// day of its latest entry (null if none yet), and its latest balance check
+// with how far that check is out as the entries stand now.
+export type CashAccountSummary = CashAccount & {
+  balance: number;
+  last_entry_on: string | null;
+  last_check: { checked_on: string; counted: number; difference: number } | null;
+};
+
+// A balance check: what the bank app, wallet or cash count said on a day
+// (counted), and the cashbook's balance for that day when it was saved
+// (book_balance). adjustment_* is the entry that recorded the difference,
+// if it recorded one; the difference now is worked out from the entries.
+export type CashBalanceCheck = {
+  id: string;
+  account_id: string;
+  checked_on: string;
+  counted: number;
+  book_balance: number;
+  adjustment_id: string | null;
+  adjustment_category: string | null;
+  note: string | null;
+  checked_by_email: string | null;
+  created_at: string;
+};
 
 // Where a cashbook line came from: typed into the cashbook, or a TMS
 // record placed in an account (see the cash_entries view).
@@ -273,8 +296,6 @@ export type CashEntry = {
   // USD at the rate locked on the entry; null for a payment in another
   // currency (converted at the rate on file the day it arrived instead)
   amount_usd: number | null;
-  // ticked off against the account's own statement (bank, wallet, count)
-  reconciled_at: string | null;
   created_at: string;
 };
 

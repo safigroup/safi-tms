@@ -158,7 +158,8 @@ export default function DocketPage() {
   // cost was in, else USD. The dropdown always shows a real option, so it
   // and what gets saved can't disagree.
   const cur = draft.cur || costs[0]?.currency || "USD";
-  const costAccount = useCashAccountChoice("out", cur);
+  // Optional for a trip cost: most come out of the trip's advance.
+  const costAccount = useCashAccountChoice("out", cur, { optional: true });
   const costInCashbook = CASHBOOK_PAYERS.includes(draft.paid);
 
   useEffect(() => {

@@ -2,6 +2,7 @@
 
 import { bootstrapProblem, useBootstrap } from "@/lib/components/Bootstrap";
 import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { createPortal } from "react-dom";
 
 import { m2, lab, today } from "@/lib/format";
@@ -32,10 +33,15 @@ export default function EstimatesPage() {
   const boot = useBootstrap();
   const { data } = boot;
   const loadError = bootstrapProblem(boot);
-  const [routeId, setRouteId] = useState("");
+  // ?route= and ?tonnage= open it filled in (Quote requests -> Make an estimate).
+  const searchParams = useSearchParams();
+  const [routeId, setRouteId] = useState(() => searchParams.get("route") ?? "");
   const [borderPathId, setBorderPathId] = useState("");
   const [customerId, setCustomerId] = useState("");
-  const [tonnage, setTonnage] = useState("");
+  const [tonnage, setTonnage] = useState(() => {
+    const t = Number(searchParams.get("tonnage"));
+    return Number.isFinite(t) && t > 0 ? String(t) : "";
+  });
   const [volumeCbm, setVolumeCbm] = useState("");
   const [printing, setPrinting] = useState(false);
   const [insightsByRoute, setInsightsByRoute] = useState<Record<string, InsightsResult>>({});
@@ -46,7 +52,7 @@ export default function EstimatesPage() {
   // The first route, until one is picked.
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- a default once the routes are in
-    if (data?.routes.length) setRouteId((cur) => cur || data.routes[0].id);
+    if (data?.routes.length) setRouteId((cur) => (cur && data.routes.some((r) => r.id === cur) ? cur : data.routes[0].id));
   }, [data]);
 
 

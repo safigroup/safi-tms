@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getAuthedOrgContext } from "@/lib/auth/getAuthedOrgContext";
+import { CAN_SEE_QUOTE_REQUESTS } from "@/lib/auth/permissions";
 import { resolveMilestonesDue, type Milestone } from "@/lib/billing/paymentSchedule";
 import { allRows, chunks } from "@/lib/reports/rows";
 
@@ -62,6 +63,17 @@ export async function GET() {
   );
   const invoicedLines = { rows: lineBatches.flatMap((b) => b.rows), error: lineBatches.find((b) => b.error)?.error ?? null };
 
+  // The public quote page and its requests waiting for a price, for the
+  // sidebar (Quote requests and its count).
+  let quotes: { slug: string; live: boolean; newRequests: number } | null = null;
+  if (CAN_SEE_QUOTE_REQUESTS.has(ctx.role)) {
+    const { data: org } = await admin.from("organizations").select("quote_slug, quote_live").eq("id", orgId).single();
+    if (org?.quote_slug) {
+      const { count } = await admin.from("quote_requests").select("id", { count: "exact", head: true }).eq("org_id", orgId).eq("status", "new");
+      quotes = { slug: org.quote_slug, live: org.quote_live, newRequests: count ?? 0 };
+    }
+  }
+
   const sources = { board, billable, ar, fx, customers, routes, trucks, drivers, rateCards, routeBorderPaths, routeCostTemplates, milestones, invoicedTotals: nonCancelledInvoices, invoicedLines };
   const fetchErrors = Object.entries(sources)
     .filter(([, r]) => r.error)
@@ -98,6 +110,7 @@ export async function GET() {
     drivers: drivers.rows,
     rateCards: rateCards.rows,
     routeBorderPaths: routeBorderPaths.rows,
+    quotes,
     routeCostTemplates: routeCostTemplates.rows,
   });
 }

@@ -30,6 +30,8 @@ const GROUPS: Group[] = [
       { href: "/board", label: "Board", icon: "board" },
       { href: "/docket", label: "Cost docket", icon: "docket" },
       { href: "/estimates", label: "Estimator", icon: "estimator" },
+      // Only for a company with a public quote page (data.quotes).
+      { href: "/quotes", label: "Quote requests", icon: "quotes" },
     ],
   },
   {
@@ -179,7 +181,10 @@ export function Nav({
   }
 
   const groups = [
-    ...GROUPS.map((g) => ({ ...g, views: g.views.filter((v) => v.href !== "/cashbook" || CASHBOOK_ROLES.includes(role)) })),
+    ...GROUPS.map((g) => ({
+      ...g,
+      views: g.views.filter((v) => (v.href !== "/cashbook" || CASHBOOK_ROLES.includes(role)) && (v.href !== "/quotes" || !!data?.quotes)),
+    })),
     ...(isPlatformAdmin ? [PLATFORM] : []),
   ];
   const isOn = (href: string) => pathname === href || pathname.startsWith(href + "/");
@@ -203,6 +208,7 @@ export function Nav({
     "/docket": [pod, pod > 0],
     "/billing": [billing, overdue > 0],
     "/admin": [stale.length, stale.length > 0],
+    "/quotes": [data?.quotes?.newRequests ?? 0, (data?.quotes?.newRequests ?? 0) > 0],
   };
   const anyAlert = Object.values(counts).some(([, alert]) => alert);
 

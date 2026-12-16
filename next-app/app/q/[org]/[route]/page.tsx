@@ -6,6 +6,7 @@ import { COPY } from "@/lib/quotes/copy";
 import { loadQuotePage } from "@/lib/quotes/public";
 import { QuoteFooter, QuoteHeader, quoteLang, withLang } from "../../parts";
 import { QuoteForm } from "../../QuoteForm";
+import { ViewCounter } from "../../ViewCounter";
 import s from "../../quote.module.css";
 
 // One published route: its "from" price, how long it usually takes and
@@ -160,6 +161,7 @@ export default async function RouteQuotePage({ params, searchParams }: Props) {
         </div>
       </main>
       <QuoteFooter page={page} lang={lang} />
+      <ViewCounter page={page.slug} route={route.slug} />
     </div>
   );
 }

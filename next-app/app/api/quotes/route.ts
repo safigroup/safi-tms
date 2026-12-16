@@ -37,6 +37,20 @@ export async function GET() {
     return NextResponse.json({ error: requests.error }, { status: 400 });
   }
 
+  // Visits to the public pages over the last 30 days (quote_page_views):
+  // the company page, each route's, and all together.
+  const visitsSince = dayIn(ctx.timeZone)(Date.now() - 29 * 86_400_000);
+  const views = await allRows<{ route_id: string | null; views: number }>((lo, hi) =>
+    ctx.admin.from("quote_page_views").select("route_id, views, route_key, day").eq("org_id", ctx.orgId).gte("day", visitsSince).order("day").order("route_key").range(lo, hi),
+  );
+  const byRoute: Record<string, number> = {};
+  let companyVisits = 0;
+  for (const v of views.rows) {
+    if (v.route_id) byRoute[v.route_id] = (byRoute[v.route_id] ?? 0) + v.views;
+    else companyVisits += v.views;
+  }
+  const visits = { days: 30, total: views.rows.reduce((n, v) => n + v.views, 0), company: companyVisits, byRoute };
+
   const canPublish = CAN_EDIT_COMMERCIAL.has(ctx.role);
   let routes: unknown[] | null = null;
   if (canPublish) {
@@ -86,5 +100,6 @@ export async function GET() {
     canPublish,
     requests: requests.rows.map((r) => ({ ...r, ref: quoteRef(r.ref_no) })),
     routes,
+    visits,
   });
 }

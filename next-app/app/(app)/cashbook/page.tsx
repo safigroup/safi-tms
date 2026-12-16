@@ -7,7 +7,7 @@ import { m0, m2, n2, today } from "@/lib/format";
 import { Letterhead } from "@/lib/components/Company";
 import { LoadingRows, PageLoading, Refreshing } from "@/lib/components/Loading";
 import { PageBand } from "@/lib/components/PageBand";
-import { t, type PrintLang } from "@/lib/print/translations";
+import { printDate, printSpan, t, type PrintLang } from "@/lib/print/translations";
 import { balanceOn, buildCashStatement, type CashStatement, type CashStatementRow } from "@/lib/cashbook/statement";
 import { ACCOUNT_KIND_LABEL, DEFAULT_CATEGORIES } from "@/lib/cashbook/categories";
 import { entryLabel, entryText } from "@/lib/cashbook/describe";
@@ -1229,7 +1229,7 @@ function StatementPrintSheet({
         <Letterhead />
         <div className="im">
           <div className="big">{t(lang, "account_statement")}</div>
-          {account.name}<br />{t(lang, "printed")} {today(timeZone)}
+          {account.name}<br />{t(lang, "printed")} {printDate(lang, today(timeZone))}
         </div>
       </div>
       <div className="parties">
@@ -1240,7 +1240,7 @@ function StatementPrintSheet({
         </div>
         <div style={{ textAlign: "right" }}>
           <h4>{t(lang, "period")}</h4>
-          <div style={{ fontSize: 13 }}>{statement.from} → {statement.to ?? today(timeZone)}</div>
+          <div style={{ fontSize: 13 }}>{printSpan(lang, statement.from, statement.to ?? today(timeZone))}</div>
         </div>
       </div>
       <table>
@@ -1255,7 +1255,7 @@ function StatementPrintSheet({
         </thead>
         <tbody>
           <tr>
-            <td>{statement.from}</td>
+            <td className="nowrap">{printDate(lang, statement.from)}</td>
             <td style={{ fontWeight: 600 }}>{t(lang, "balance_brought_forward")}</td>
             <td className="num" />
             <td className="num" />
@@ -1263,7 +1263,7 @@ function StatementPrintSheet({
           </tr>
           {statement.rows.map((r) => (
             <tr key={r.tx.source + r.tx.id}>
-              <td>{r.tx.occurred_on}</td>
+              <td className="nowrap">{printDate(lang, r.tx.occurred_on)}</td>
               <td>
                 {[entryLabel(r.tx, lang), entryText(r.tx, lang, cur)].filter(Boolean).join(" — ")}
                 {r.tx.reference ? " · " + r.tx.reference : ""}

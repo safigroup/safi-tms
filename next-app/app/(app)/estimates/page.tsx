@@ -11,7 +11,7 @@ import { PageLoading } from "@/lib/components/Loading";
 import { PageBand } from "@/lib/components/PageBand";
 import { estimateTripCost, type CostTemplateLine, type CostEstimate } from "@/lib/estimates/estimateTripCost";
 import type { RouteCostAnalysis } from "@/lib/insights/computeRouteCostDeltas";
-import { t, catLabel, type PrintLang } from "@/lib/print/translations";
+import { t, catLabel, printDate, type PrintLang } from "@/lib/print/translations";
 import type { Customer, Route } from "@/lib/types";
 import { useCompanyTimeZone } from "@/lib/components/CompanyTimeZone";
 import { pickRateCard } from "@/lib/rates/pickRateCard";
@@ -370,7 +370,7 @@ function EstimatePrintSheet({
         <Letterhead />
         <div className="im">
           <div className="big">{t(lang, "cost_estimate")}</div>
-          {route.name}<br />{t(lang, "printed")} {today(timeZone)}
+          {route.name}<br />{t(lang, "printed")} {printDate(lang, today(timeZone))}
         </div>
       </div>
       <div className="parties">

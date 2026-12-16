@@ -3535,15 +3535,24 @@ table.sum-table tr.sum-total td {
 
 #sheet .totals {
   margin-left: auto;
-  width: 265px;
+  /* at least the old width; wider when a label and its amount need it
+     ("Left from the funds  USD 276.06"), so neither wraps */
+  width: max-content;
+  min-width: 265px;
+  max-width: 100%;
   margin-top: 14px
 }
 
 #sheet .totals div {
   display: flex;
   justify-content: space-between;
+  gap: 18px;
   padding: 5px 6px;
   font-size: 13px
+}
+
+#sheet .totals div span {
+  white-space: nowrap
 }
 
 #sheet .totals .due {

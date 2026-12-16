@@ -71,6 +71,8 @@ const STRINGS: Record<string, { en: string; fr: string }> = {
 
   // the ledger by day or by route (Cost docket -> Show)
   along_route: { en: "Along the route", fr: "Le long de l'itinéraire" },
+  by_category: { en: "By category", fr: "Par catégorie" },
+  per_liter: { en: "per litre", fr: "le litre" },
   stretch: { en: "Stretch", fr: "Tronçon" },
   when: { en: "When", fr: "Dates" },
   costs_count: { en: "Costs", fr: "Coûts" },

@@ -188,6 +188,34 @@ export function legTitle(leg: Leg, lang: PrintLang) {
   return t(lang, leg.kind === "return" ? "back_empty" : "not_placed");
 }
 
+export type CategoryGroup = {
+  category: string;
+  costs: TripCost[];
+  totalUsd: number;
+  // Fuel: the litres logged, and what the costs that logged them came to,
+  // for a price per litre (costs without litres are left out of it).
+  liters: number;
+  litersUsd: number;
+};
+
+// Every cost under its type (fuel, border fees, ...), the biggest total
+// first; each type's costs oldest first, as they were paid.
+export function costsByCategory(costs: TripCost[]): CategoryGroup[] {
+  const groups = new Map<string, CategoryGroup>();
+  for (const cost of [...costs].sort((a, b) => a.incurred_on.localeCompare(b.incurred_on) || a.id.localeCompare(b.id))) {
+    const g = groups.get(cost.category) ?? { category: cost.category, costs: [], totalUsd: 0, liters: 0, litersUsd: 0 };
+    const usd = Number(cost.amount_usd || 0);
+    g.costs.push(cost);
+    g.totalUsd += usd;
+    if (cost.liters && Number(cost.liters) > 0) {
+      g.liters += Number(cost.liters);
+      g.litersUsd += usd;
+    }
+    groups.set(cost.category, g);
+  }
+  return [...groups.values()].sort((a, b) => b.totalUsd - a.totalUsd || a.category.localeCompare(b.category));
+}
+
 export type DayGroup = { day: string; costs: TripCost[]; totalUsd: number };
 
 // Every cost under the day it was paid, oldest first: the trip as it went.

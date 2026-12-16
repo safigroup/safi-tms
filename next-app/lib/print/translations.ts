@@ -116,6 +116,8 @@ const STRINGS: Record<string, { en: string; fr: string }> = {
     en: "Invoiced monthly for the trips delivered in the period.",
     fr: "Facturation mensuelle des voyages livrés au cours de la période.",
   },
+  // an invoice's terms when its customer has none of its own: "... 14 Jan 2027."
+  payment_due_by: { en: "Payment due by", fr: "Paiement à régler au plus tard le" },
   balance_brought_forward: { en: "Balance brought forward", fr: "Solde reporté" },
   money_in_dr: { en: "Money in (Dr)", fr: "Entrées (débit)" },
   money_out_cr: { en: "Money out (Cr)", fr: "Sorties (crédit)" },
@@ -145,8 +147,8 @@ const STRINGS: Record<string, { en: string; fr: string }> = {
   per_cbm_suffix: { en: "/ m³", fr: "/ m³" },
   per_km_suffix: { en: "/ km", fr: "/ km" },
   estimate_disclaimer: {
-    en: "This is an estimate only, based on configured cost/rate templates — actual trip costs and revenue may differ.",
-    fr: "Ceci est une estimation uniquement, fondée sur les modèles de coûts/tarifs configurés — les coûts et recettes réels du voyage peuvent différer.",
+    en: "This estimate is based on our standard costs for this route. Actual costs may vary with fuel prices, border charges and exchange rates.",
+    fr: "Cette estimation repose sur nos coûts habituels pour cet itinéraire. Les coûts réels peuvent varier selon le prix du carburant, les frais de frontière et les taux de change.",
   },
 };
 
@@ -252,7 +254,45 @@ export function statusLabel(lang: PrintLang, code: string): string {
   return STATUS_FR[code] ?? englishLabel(code);
 }
 
+// Billing stages are named by each company ("On delivery", "At container
+// drop-off"); the usual ones are put into French, the rest print as typed.
+const STAGE_FR: Record<string, string> = {
+  "on loading": "Au chargement",
+  "at loading": "Au chargement",
+  "on delivery": "À la livraison",
+  "at delivery": "À la livraison",
+  delivered: "À la livraison",
+  "on offloading": "Au déchargement",
+  "at offloading": "Au déchargement",
+  "at container drop-off": "À la restitution du conteneur",
+  "at container dropoff": "À la restitution du conteneur",
+  "on container drop-off": "À la restitution du conteneur",
+  "on container dropoff": "À la restitution du conteneur",
+};
+
 export function invoiceTypeLabel(lang: PrintLang, code: string): string {
   if (lang === "en") return englishLabel(code);
-  return INVOICE_TYPE_FR[code] ?? englishLabel(code);
+  return INVOICE_TYPE_FR[code] ?? STAGE_FR[code.trim().toLowerCase()] ?? englishLabel(code);
+}
+
+// A customer's country, stored as a code ("CD"), printed in full. The
+// formal names, as they'd read on an invoice; any other code is named by
+// the browser, and anything that isn't a code prints as typed.
+const COUNTRY: Record<string, { en: string; fr: string }> = {
+  CD: { en: "Democratic Republic of the Congo", fr: "République démocratique du Congo" },
+  CG: { en: "Republic of the Congo", fr: "République du Congo" },
+  TZ: { en: "Tanzania", fr: "Tanzanie" },
+  ZM: { en: "Zambia", fr: "Zambie" },
+};
+
+export function countryName(lang: PrintLang, code: string | null | undefined): string {
+  const c = (code ?? "").trim();
+  if (!/^[A-Za-z]{2}$/.test(c)) return c;
+  const up = c.toUpperCase();
+  if (COUNTRY[up]) return COUNTRY[up][lang];
+  try {
+    return new Intl.DisplayNames([lang], { type: "region" }).of(up) ?? up;
+  } catch {
+    return up;
+  }
 }

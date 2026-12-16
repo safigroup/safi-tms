@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
 import { getAuthedOrgContext } from "@/lib/auth/getAuthedOrgContext";
 import { CAN_MANAGE_TEAM } from "@/lib/auth/permissions";
-import { COMPANY_FIELDS, COMPANY_MAX } from "@/lib/company";
+import { COMPANY_FIELDS, COMPANY_MAX, HEX_COLOR, LOGO_DATA_URL, LOGO_MAX_CHARS } from "@/lib/company";
 
-// Admin -> Company: the letterhead every printed document carries, and the
-// bank details invoices print under "Remit to". Owners and admins only --
+// Admin -> Company: the letterhead every printed document carries, the bank
+// details invoices print under "Remit to", and the branding that dresses
+// every printout (logo, colour, footer line). Owners and admins only --
 // it's what customers see the company as. Only fields present in the body
 // change; an empty one is cleared (and left off the page).
 const LABEL: Record<(typeof COMPANY_FIELDS)[number], string> = {
@@ -15,6 +16,7 @@ const LABEL: Record<(typeof COMPANY_FIELDS)[number], string> = {
   contact_phone: "Phone",
   contact_email: "Email",
   bank_details: "Bank details",
+  document_footer: "Footer line",
 };
 
 export async function PATCH(request: Request) {
@@ -51,6 +53,27 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: "That email address doesn't look right." }, { status: 400 });
     }
     changed[field] = value || null;
+  }
+
+  // The logo comes already scaled down by the page, as a data URL.
+  if ("logo" in body) {
+    const logo = body.logo;
+    if (logo !== null && logo !== "") {
+      if (typeof logo !== "string" || !LOGO_DATA_URL.test(logo)) {
+        return NextResponse.json({ error: "The logo must be a PNG, JPEG or WebP image." }, { status: 400 });
+      }
+      if (logo.length > LOGO_MAX_CHARS) {
+        return NextResponse.json({ error: "That logo is too large even scaled down. Try a simpler image or a PNG." }, { status: 400 });
+      }
+    }
+    changed.logo = logo || null;
+  }
+  if ("brand_color" in body) {
+    const color = body.brand_color;
+    if (color !== null && color !== "" && (typeof color !== "string" || !HEX_COLOR.test(color))) {
+      return NextResponse.json({ error: "Pick a colour, or type one as #RRGGBB." }, { status: 400 });
+    }
+    changed.brand_color = color ? color.toUpperCase() : null;
   }
 
   if (!Object.keys(changed).length) {

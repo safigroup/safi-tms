@@ -28,3 +28,7 @@ export const CAN_SEE_FINANCE_OVERVIEW: ReadonlySet<OrgRole> = new Set(["owner", 
 // per truck, a truck's owning costs would otherwise give the salary away
 // -- and say so (TruckReport/CompareReport.salariesHidden).
 export const CAN_SEE_SALARIES: ReadonlySet<OrgRole> = new Set(["owner", "admin", "finance"]);
+// Quote requests from the company's public quote page (app/(app)/quotes):
+// the people who price a load and the people who move it. What's on the
+// public page (routes, "from" prices) is CAN_EDIT_COMMERCIAL's to change.
+export const CAN_SEE_QUOTE_REQUESTS: ReadonlySet<OrgRole> = new Set(["owner", "admin", "finance", "ops"]);

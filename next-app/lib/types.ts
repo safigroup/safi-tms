@@ -583,4 +583,7 @@ export type BootstrapPayload = {
   rateCards: RateCard[];
   routeBorderPaths: RouteBorderPath[];
   routeCostTemplates: RouteCostTemplateLine[];
+  // The company's public quote page, for those who see its requests
+  // (CAN_SEE_QUOTE_REQUESTS); null when it has none or the role doesn't.
+  quotes?: { slug: string; live: boolean; newRequests: number } | null;
 };

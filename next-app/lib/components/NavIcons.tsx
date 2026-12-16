@@ -11,6 +11,7 @@ const PATHS = {
   reports: "M4 20h16M7 20v-6M12 20V6M17 20v-9",
   admin: "M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4",
   organizations: "M4 21V5l8-2v18M12 8l8 2.5V21M3 21h18M7.5 8h1M7.5 12h1M7.5 16h1M15.5 13h1M15.5 17h1",
+  quotes: "M3.5 12.5 11.5 4.5H19.5v8l-8 8zM15.5 8.5h.01",
   inbox: "M3.5 13.5 6 5h12l2.5 8.5V19a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1zM3.5 13.5h5l1.5 2.5h4l1.5-2.5h5",
   signout: "M14 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 16l-4-4 4-4M6 12h9",
   collapse: "M15 6l-6 6 6 6M20 5v14",

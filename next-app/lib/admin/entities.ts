@@ -10,7 +10,7 @@ import "server-only";
 export const ADMIN_ENTITIES = {
   customers: {
     table: "customers",
-    columns: ["name", "country", "tpin", "contact_name", "contact_phone", "contact_email", "payment_terms", "payment_days", "is_active"],
+    columns: ["name", "country", "tpin", "contact_name", "contact_phone", "contact_email", "payment_terms", "payment_days", "billing", "is_active"],
     hasToggle: true,
     permission: "commercial",
   },

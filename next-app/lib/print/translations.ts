@@ -107,6 +107,15 @@ const STRINGS: Record<string, { en: string; fr: string }> = {
   account_statement: { en: "Account statement", fr: "Relevé de compte" },
   account: { en: "Account", fr: "Compte" },
   period: { en: "Period", fr: "Période" },
+
+  // monthly invoice: a line per trip
+  dates: { en: "Dates", fr: "Dates" },
+  freight: { en: "Freight", fr: "Fret" },
+  invoiced_before: { en: "Invoiced before", fr: "Déjà facturé" },
+  monthly_terms: {
+    en: "Invoiced monthly for the trips delivered in the period.",
+    fr: "Facturation mensuelle des voyages livrés au cours de la période.",
+  },
   balance_brought_forward: { en: "Balance brought forward", fr: "Solde reporté" },
   money_in_dr: { en: "Money in (Dr)", fr: "Entrées (débit)" },
   money_out_cr: { en: "Money out (Cr)", fr: "Sorties (crédit)" },
@@ -229,6 +238,7 @@ const INVOICE_TYPE_FR: Record<string, string> = {
   loading: "Chargement",
   delivery: "Livraison",
   full: "Intégral",
+  monthly: "Mensuelle",
 };
 
 // Printed as a name, capitalised like the French ones: "Fuel", "Border fees".

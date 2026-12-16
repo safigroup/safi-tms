@@ -14,6 +14,9 @@ import { t, invoiceTypeLabel, type PrintLang } from "@/lib/print/translations";
 import type { ArInvoice, BillableTrip } from "@/lib/types";
 import { useCompanyTimeZone } from "@/lib/components/CompanyTimeZone";
 import { CashAccountField, useCashAccountChoice } from "@/lib/components/CashAccountField";
+import { isMonthly, monthlyByCustomer } from "@/lib/billing/monthly";
+import { monthName } from "@/lib/trucks/salaries";
+import { InvoiceTrips, MonthlyInvoicePanel, MonthlyRow } from "./monthly";
 
 // Mirrors lib/auth/permissions.ts's CAN_MANAGE_BILLING -- UI convenience
 // only (hides actions a role can't use), the route handlers are the real check.
@@ -30,6 +33,23 @@ const BUCKETS: [string, string, (i: ArInvoice) => boolean][] = [
   ["all", "All", () => true],
 ];
 
+// A line's trip (an invoice for several trips prints them as a table).
+type LineTrip = {
+  trip_id: string;
+  trip_no: string;
+  origin: string;
+  destination: string;
+  fleet_no: string | null;
+  horse_reg: string | null;
+  trailer_reg: string | null;
+  commodity: string | null;
+  container_no: string | null;
+  actual_load_date: string | null;
+  actual_delivery_at: string | null;
+  revenue_usd: number;
+  invoiced_before: number;
+};
+
 type InvoiceDetail = {
   invoice: {
     id: string;
@@ -40,9 +60,13 @@ type InvoiceDetail = {
     total_due: number;
     issued_on: string;
     due_on: string;
+    // A monthly invoice's month; null otherwise.
+    period_start: string | null;
+    period_end: string | null;
     customers: { name: string; country: string | null; tpin: string | null; contact_email: string | null; payment_terms: string | null } | null;
   };
-  lines: { description: string; quantity: number; unit_price: number; line_total: number }[];
+  lines: { trip_id: string | null; description: string; quantity: number; unit_price: number; line_total: number }[];
+  trips: Record<string, LineTrip>;
   payments: { id: string; amount: number; currency: string; received_on: string; method: string | null; reference: string | null; cash_account_id: string | null }[];
   removedPayments: { payment: string | null; reason: string | null; by: string; at: string }[];
 };
@@ -55,7 +79,8 @@ export default function BillingPage() {
   const { data } = boot;
   const loadError = bootstrapProblem(boot);
   const load = async () => { await boot.refresh(); };
-  const [tab, setTab] = useState<"bill" | "inv">("bill");
+  const [tab, setTab] = useState<"bill" | "month" | "inv">("bill");
+  const timeZone = useCompanyTimeZone();
   const [bucket, setBucket] = useState("open");
   const [selected, setSelected] = useState<string | null>(null);
   const [printData, setPrintData] = useState<InvoiceDetail | null>(null);
@@ -67,10 +92,15 @@ export default function BillingPage() {
     if (!data || linkedTrip.current) return;
     linkedTrip.current = true;
     const wanted = searchParams.get("trip");
+    const customer = searchParams.get("customer");
     if (wanted && data.billable.some((t) => t.trip_id === wanted)) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- opening the linked trip once its data is in
       setTab("bill");
       setSelected(wanted);
+    } else if (customer && data.monthly.some((t) => t.customer_id === customer)) {
+      // A link to a monthly customer (?customer=, from the Overview) opens their month.
+      setTab("month");
+      setSelected(customer);
     }
   }, [data, searchParams]);
 
@@ -92,6 +122,20 @@ export default function BillingPage() {
   const blocked = data.billable.filter((t) => t.milestones_due.length > 0 && !t.milestones_due.some((m) => m.raisable));
   const blockedVal = blocked.reduce((s, t) => s + t.milestones_due.reduce((s2, m) => s2 + m.amount_usd, 0), 0);
 
+  // Monthly-billed customers: a month's invoice is due once the month is
+  // over (lib/billing/monthly.ts). The tab shows once any customer is
+  // billed monthly.
+  const monthly = monthlyByCustomer(data.monthly, today(timeZone));
+  const monthlyDue = monthly.filter((c) => c.dueMonth);
+  const monthlyDueVal = monthly.reduce((s, c) => s + c.dueAmount, 0);
+  const monthlyDueTrips = monthly.reduce((s, c) => s + c.due.length, 0);
+  const monthlyWaiting = monthly.reduce((s, c) => s + c.waiting.length, 0);
+  const monthlyWaitingVal = monthly.reduce((s, c) => s + c.waitingAmount, 0);
+  const showMonthly = monthly.length > 0 || data.customers.some((c) => isMonthly(c.billing));
+  const readyVal = raisable + monthlyDueVal;
+  const readyTrips = data.billable.length + monthlyDueTrips;
+  const podCount = blocked.length + monthlyWaiting;
+
   const bucketFn = BUCKETS.find((b) => b[0] === bucket)![2];
   const invRows = data.ar.filter(bucketFn);
   const canWrite = CAN_MANAGE_BILLING.includes(data.role);
@@ -109,11 +153,11 @@ export default function BillingPage() {
       {loadError ? <div className="note bad">{loadError}</div> : null}
       <PageBand
         kicker="Billing"
-        title={raisable > 0 ? `${m0(raisable)} ready to invoice` : out.length ? `${out.length} unpaid invoice${out.length === 1 ? "" : "s"}` : "All caught up"}
-        sub={`${data.billable.length} trip${data.billable.length === 1 ? "" : "s"} to bill · ${out.length} invoice${out.length === 1 ? "" : "s"} unpaid${overdue.length ? `, ${overdue.length} overdue` : ""}`}
+        title={readyVal > 0 ? `${m0(readyVal)} ready to invoice` : out.length ? `${out.length} unpaid invoice${out.length === 1 ? "" : "s"}` : "All caught up"}
+        sub={`${data.billable.length} trip${data.billable.length === 1 ? "" : "s"} to bill${monthlyDue.length ? ` · ${monthlyDue.length} monthly invoice${monthlyDue.length === 1 ? "" : "s"} due` : ""} · ${out.length} invoice${out.length === 1 ? "" : "s"} unpaid${overdue.length ? `, ${overdue.length} overdue` : ""}`}
         figs={[
-          { key: "raise", k: "Ready to raise", v: m0(raisable), tone: raisable > 0 ? "pos" : undefined, n: `${data.billable.length} trip${data.billable.length === 1 ? "" : "s"}` },
-          { key: "pod", k: "Blocked on POD", v: m0(blockedVal), tone: blocked.length ? "warn" : undefined, n: `${blocked.length} delivered, no POD` },
+          { key: "raise", k: "Ready to raise", v: m0(readyVal), tone: readyVal > 0 ? "pos" : undefined, n: `${readyTrips} trip${readyTrips === 1 ? "" : "s"}` },
+          { key: "pod", k: "Blocked on POD", v: m0(blockedVal + monthlyWaitingVal), tone: podCount ? "warn" : undefined, n: `${podCount} delivered, no POD` },
           { key: "out", k: "Outstanding", v: m0(totalOut), n: `${out.length} unpaid` },
           { key: "over", k: "Overdue", v: m0(totalOver), tone: overdue.length ? "bad" : undefined, n: overdue.length ? overdue.length + " past due" : "nothing past due" },
         ]}
@@ -124,6 +168,11 @@ export default function BillingPage() {
             <button className={tab === "bill" ? "on" : ""} onClick={() => { setTab("bill"); setSelected(null); }}>
               Ready to bill {data.billable.length ? <span className="c">{data.billable.length}</span> : null}
             </button>
+            {showMonthly ? (
+              <button className={tab === "month" ? "on" : ""} onClick={() => { setTab("month"); setSelected(null); }}>
+                Monthly {monthlyDue.length ? <span className="c">{monthlyDue.length}</span> : null}
+              </button>
+            ) : null}
             <button className={tab === "inv" ? "on" : ""} onClick={() => { setTab("inv"); setSelected(null); }}>
               Receivables {out.length ? <span className="c">{out.length}</span> : null}
             </button>
@@ -160,13 +209,19 @@ export default function BillingPage() {
                   </li>
                 );
               }) : <li className="empty">Nothing waiting to be billed.</li>
+            ) : tab === "month" ? (
+              monthly.length ? monthly.map((c) => (
+                <MonthlyRow key={c.customer_id} c={c} selected={selected === c.customer_id} onSelect={() => setSelected(c.customer_id)} />
+              )) : <li className="empty">No monthly customer has delivered trips left to invoice.</li>
             ) : (
               invRows.length ? invRows.map((i) => {
                 const st = Number(i.outstanding) <= 0 ? "good" : i.days_overdue > 0 ? "bad" : "violet";
                 return (
                   <li key={i.id} className={"tap" + (selected === i.id ? " sel" : "")} onClick={() => setSelected(i.id)}>
                     <div>
-                      <div className="r-no">{i.invoice_no} · {i.trips || ""}</div>
+                      <div className="r-no">
+                        {i.invoice_no} · {i.period_start ? `${monthName(i.period_start)} · ${i.trip_count} trip${i.trip_count === 1 ? "" : "s"}` : i.trips || ""}
+                      </div>
                       <div className="r-title">{i.customer}</div>
                       <div className="r-sub">{lab(i.invoice_type)} · issued {i.issued_on}</div>
                       <div className="r-tags">
@@ -190,12 +245,26 @@ export default function BillingPage() {
             <RaiseInvoicePanel
               key={selected}
               trip={data.billable.find((t) => t.trip_id === selected)!}
+              balanceMonthly={data.customers.find((c) => c.id === data.billable.find((t) => t.trip_id === selected)?.customer_id)?.billing === "monthly_advance"}
               onRaised={async (invoiceId) => {
                 await load();
                 setTab("inv");
                 setSelected(invoiceId);
               }}
               canWrite={canWrite}
+            />
+          ) : tab === "month" && selected && monthly.some((c) => c.customer_id === selected) ? (
+            <MonthlyInvoicePanel
+              key={selected}
+              c={monthly.find((c) => c.customer_id === selected)!}
+              board={data.board}
+              paymentDays={Number(data.customers.find((c) => c.id === selected)?.payment_days ?? 0)}
+              canWrite={canWrite}
+              onRaised={async (invoiceId) => {
+                await load();
+                setTab("inv");
+                setSelected(invoiceId);
+              }}
             />
           ) : tab === "inv" && selected ? (
             <InvoiceDetailPanel
@@ -207,7 +276,7 @@ export default function BillingPage() {
               canWrite={canWrite}
             />
           ) : (
-            <div className="empty">Pick a trip to bill, or an invoice to settle.</div>
+            <div className="empty">{tab === "month" ? "Pick a customer to invoice for the month." : "Pick a trip to bill, or an invoice to settle."}</div>
           )}
         </div>
       </div>
@@ -218,10 +287,13 @@ export default function BillingPage() {
 
 function RaiseInvoicePanel({
   trip,
+  balanceMonthly,
   onRaised,
   canWrite,
 }: {
   trip: BillableTrip;
+  // The customer is billed monthly after an advance: only the advance is raised here.
+  balanceMonthly: boolean;
   onRaised: (invoiceId: string) => Promise<void>;
   canWrite: boolean;
 }) {
@@ -307,6 +379,11 @@ function RaiseInvoicePanel({
                 That milestone stays locked until the POD is marked received.
               </div>
             ) : null}
+            {balanceMonthly ? (
+              <div className="d-hint" style={{ marginTop: 10 }}>
+                {trip.customer} is billed monthly: only the advance is invoiced here. The rest goes on their monthly invoice (Monthly tab) once the trip is delivered.
+              </div>
+            ) : null}
           </>
         ) : (
           <div className="d-hint">You have read-only access to billing.</div>
@@ -343,6 +420,7 @@ function InvoiceDetailPanel({
   const [payNote, setPayNote] = useState<string | null>(null);
   const [paying, setPaying] = useState(false);
   const [payments, setPayments] = useState<InvoiceDetail["payments"] | null>(null);
+  const [detail, setDetail] = useState<InvoiceDetail | null>(null);
   const [removed, setRemoved] = useState<InvoiceDetail["removedPayments"]>([]);
   const [removingId, setRemovingId] = useState<string | null>(null);
   const [removeReason, setRemoveReason] = useState("");
@@ -362,6 +440,7 @@ function InvoiceDetailPanel({
   async function loadPayments() {
     const res = await fetch(`/api/invoices/${invoiceId}`);
     const body: InvoiceDetail | null = res.ok ? await res.json() : null;
+    setDetail(body);
     setPayments(body?.payments ?? []);
     setRemoved(body?.removedPayments ?? []);
     // Defaults to French for a DRC customer (country "CD") -- still just
@@ -458,7 +537,11 @@ function InvoiceDetailPanel({
           {cancelled ? <span className="pill bad">cancelled</span> : settled ? <span className="pill good">settled</span> : i.days_overdue > 0 ? <span className="pill bad">{i.days_overdue}d overdue</span> : null}
         </div>
         <div className="tc-title">{i.customer}</div>
-        <div className="r-sub">{lab(i.invoice_type)} · {i.trips || ""}</div>
+        <div className="r-sub">
+          {i.period_start
+            ? `Monthly · ${monthName(i.period_start)} · ${i.trip_count} trip${i.trip_count === 1 ? "" : "s"}`
+            : `${lab(i.invoice_type)} · ${i.trips || ""}`}
+        </div>
         <div className="d-figs">
           <div><div className="k">Invoiced</div><div className="v">{m2(i.total_due, i.currency)}</div></div>
           <div><div className="k">Paid</div><div className="v pos">{m2(i.paid, i.currency)}</div></div>
@@ -507,6 +590,12 @@ function InvoiceDetailPanel({
           </div>
         ) : null}
       </div>
+      {i.trip_count > 1 && detail ? (
+        <div className="d-sec">
+          <h3>Trips</h3>
+          <InvoiceTrips lines={detail.lines} trips={detail.trips} currency={i.currency} />
+        </div>
+      ) : null}
       <div className="d-sec">
         <h3>Terms</h3>
         <div className="d-kv"><span>Issued</span><span>{i.issued_on}</span></div>
@@ -599,12 +688,20 @@ function PrintSheet({ detail, lang, onDone }: { detail: InvoiceDetail; lang: Pri
     return () => window.removeEventListener("afterprint", handler);
   }, [onDone]);
 
-  const { invoice: inv, lines, payments } = detail;
+  const timeZone = useCompanyTimeZone();
+  const { invoice: inv, lines, payments, trips } = detail;
   const rec = payments.reduce((s, p) => s + Number(p.amount), 0);
   const c = inv.customers;
-  const defaultTerms = lang === "fr"
-    ? "50 % au chargement, 50 % à la livraison. USD uniquement."
-    : "50% on loading, 50% on delivery. USD only.";
+  const monthly = !!inv.period_start;
+  const defaultTerms = monthly
+    ? t(lang, "monthly_terms")
+    : lang === "fr"
+      ? "50 % au chargement, 50 % à la livraison. USD uniquement."
+      : "50% on loading, 50% on delivery. USD only.";
+  const locale = lang === "fr" ? "fr-FR" : "en-GB";
+  const printDay = (day: string | null) =>
+    day ? new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${day}T00:00:00Z`)).replace(/ /g, "\u00a0") : "—";
+  const withEarlier = lines.some((l) => l.trip_id && trips[l.trip_id]?.invoiced_before > 0);
 
   return createPortal(
     <div id="sheet">
@@ -626,23 +723,70 @@ function PrintSheet({ detail, lang, onDone }: { detail: InvoiceDetail; lang: Pri
           </div>
         </div>
         <div style={{ textAlign: "right" }}>
-          <h4>{t(lang, "stage")}</h4>
-          <div style={{ fontSize: 13 }}>{invoiceTypeLabel(lang, inv.invoice_type)}</div>
+          <h4>{t(lang, monthly ? "period" : "stage")}</h4>
+          <div style={{ fontSize: 13 }}>
+            {monthly ? monthName(inv.period_start!, locale) : invoiceTypeLabel(lang, inv.invoice_type)}
+          </div>
         </div>
       </div>
-      <table>
-        <thead><tr><th>{t(lang, "description")}</th><th className="num">{t(lang, "qty")}</th><th className="num">{t(lang, "rate")}</th><th className="num">{t(lang, "amount")}</th></tr></thead>
-        <tbody>
-          {lines.map((l, idx) => (
-            <tr key={idx}>
-              <td>{l.description}</td>
-              <td className="num">{Number(l.quantity)}</td>
-              <td className="num">{m2(l.unit_price, inv.currency)}</td>
-              <td className="num">{m2(l.line_total, inv.currency)}</td>
+      {monthly ? (
+        <table className="month-lines">
+          <thead>
+            <tr>
+              <th>{t(lang, "trip")}</th>
+              <th>{t(lang, "dates")}</th>
+              <th>{t(lang, "route")}</th>
+              {withEarlier ? <th className="num">{t(lang, "freight")}</th> : null}
+              {withEarlier ? <th className="num">{t(lang, "invoiced_before")}</th> : null}
+              <th className="num">{t(lang, "amount")}</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {lines.map((l, idx) => {
+              const tr = l.trip_id ? trips[l.trip_id] : undefined;
+              const cargo = [tr?.commodity, tr?.container_no ? `${t(lang, "container")} ${tr.container_no}` : null].filter(Boolean).join(" · ");
+              const truck = tr?.horse_reg || tr?.fleet_no;
+              return (
+                <tr key={idx}>
+                  <td>
+                    <b>{tr?.trip_no ?? l.description}</b>
+                    {cargo ? <div className="inv-sub">{cargo}</div> : null}
+                  </td>
+                  <td>
+                    {t(lang, "loaded")} {printDay(tr?.actual_load_date ?? null)}
+                    <div className="inv-sub">{t(lang, "delivered")} {printDay(tr?.actual_delivery_at ? dayIn(timeZone)(tr.actual_delivery_at) : null)}</div>
+                  </td>
+                  <td>
+                    {tr ? `${tr.origin} → ${tr.destination}` : l.description}
+                    {truck ? (
+                      <div className="inv-sub">
+                        {t(lang, "truck")} {truck}{tr?.trailer_reg ? ` · ${t(lang, "trailer")} ${tr.trailer_reg}` : ""}
+                      </div>
+                    ) : null}
+                  </td>
+                  {withEarlier ? <td className="num">{m2(Number(l.line_total) + (tr?.invoiced_before ?? 0), inv.currency)}</td> : null}
+                  {withEarlier ? <td className="num">{tr?.invoiced_before ? `− ${m2(tr.invoiced_before, inv.currency)}` : "—"}</td> : null}
+                  <td className="num">{m2(l.line_total, inv.currency)}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      ) : (
+        <table>
+          <thead><tr><th>{t(lang, "description")}</th><th className="num">{t(lang, "qty")}</th><th className="num">{t(lang, "rate")}</th><th className="num">{t(lang, "amount")}</th></tr></thead>
+          <tbody>
+            {lines.map((l, idx) => (
+              <tr key={idx}>
+                <td>{l.description}</td>
+                <td className="num">{Number(l.quantity)}</td>
+                <td className="num">{m2(l.unit_price, inv.currency)}</td>
+                <td className="num">{m2(l.line_total, inv.currency)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
       <div className="totals">
         <div><span>{t(lang, "subtotal")}</span><span>{m2(inv.subtotal, inv.currency)}</span></div>
         {rec > 0 ? <div><span>{t(lang, "received_to_date")}</span><span>− {m2(rec, inv.currency)}</span></div> : null}

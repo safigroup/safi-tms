@@ -1,6 +1,8 @@
 // Shapes returned by /api/bootstrap, matching the trip_board/billable views
 // and reference tables exactly (index.html's S.board / S.billable / etc).
 
+import type { BillingCycle, MonthlyTrip } from "@/lib/billing/monthly";
+
 export type OrgRole = "owner" | "admin" | "ops" | "finance" | "viewer";
 
 // Returned by /api/platform/organizations -- platform-admin only, unrelated
@@ -115,6 +117,9 @@ export type Customer = {
   name: string;
   country: string | null;
   is_active: boolean;
+  // How their trips are invoiced (lib/billing/monthly.ts).
+  billing: BillingCycle;
+  payment_days: number;
 };
 
 export type Route = {
@@ -345,6 +350,7 @@ export type MilestoneDue = {
   label: string;
   pct: number;
   amount_usd: number;
+  requires_pod: boolean;
   raisable: boolean;
   blocked_reason?: "not_started" | "awaiting_pod";
 };
@@ -378,6 +384,10 @@ export type ArInvoice = {
   trips: string | null;
   cancelled_at: string | null;
   cancel_reason: string | null;
+  // A monthly invoice's month (first and last day); null otherwise.
+  period_start: string | null;
+  period_end: string | null;
+  trip_count: number;
 };
 
 export type TruckCost = {
@@ -573,7 +583,11 @@ export type BootstrapPayload = {
   role: OrgRole;
   userId: string;
   board: BoardTrip[];
+  // Trips invoiced trip by trip, with what can be raised for each; a
+  // monthly-billed customer's trips only for their advances.
   billable: BillableTrip[];
+  // Monthly-billed customers' delivered trips with money still to invoice.
+  monthly: MonthlyTrip[];
   ar: ArInvoice[];
   fx: FxRate[];
   customers: Customer[];

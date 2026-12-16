@@ -1,5 +1,7 @@
 import { dayIn, waitLabel } from "@/lib/format";
 import type { ArInvoice, BillableTrip, BoardTrip, FxRate } from "@/lib/types";
+import { monthlyByCustomer, type MonthlyTrip } from "@/lib/billing/monthly";
+import { monthName } from "@/lib/trucks/salaries";
 
 // Everything the Overview page shows, derived from data the app already
 // loads (/api/bootstrap) -- pure functions so the figures can be checked
@@ -92,19 +94,33 @@ export function needsAttention(board: BoardTrip[], now: number): Attention[] {
   return items.sort((a, b) => (a.severity === b.severity ? 0 : a.severity === "bad" ? -1 : 1));
 }
 
-// Milestones that can be invoiced right now -- the same projection
-// Billing uses, so the total matches what Billing offers to raise.
-export function readyToInvoice(billable: BillableTrip[]) {
-  const items = billable
-    .flatMap((b) =>
-      b.milestones_due
-        .filter((m) => m.raisable)
-        .map((m) => ({ trip_id: b.trip_id, trip_no: b.trip_no, customer: b.customer, label: m.label, amount: m.amount_usd })),
-    )
-    .sort((a, b) => b.amount - a.amount);
+// Milestones that can be invoiced right now, and monthly customers whose
+// month's invoice is due -- the same projections Billing uses, so the total
+// matches what Billing offers to raise.
+export function readyToInvoice(billable: BillableTrip[], monthly: MonthlyTrip[], todayIso: string) {
+  const perTrip = billable.flatMap((b) =>
+    b.milestones_due
+      .filter((m) => m.raisable)
+      .map((m) => ({ key: b.trip_id + m.label, trip_id: b.trip_id, no: b.trip_no, customer: b.customer, label: m.label, amount: m.amount_usd, href: `/billing?trip=${b.trip_id}` })),
+  );
+  const months = monthlyByCustomer(monthly, todayIso)
+    .filter((c) => c.dueMonth)
+    .map((c) => ({
+      key: "m:" + c.customer_id,
+      trip_id: null,
+      no: `${monthName(c.dueMonth!)} invoice`,
+      customer: c.customer,
+      label: `Monthly · ${c.due.length} trip${c.due.length === 1 ? "" : "s"}`,
+      amount: c.dueAmount,
+      href: `/billing?customer=${c.customer_id}`,
+      trips: c.due.length,
+    }));
+  const items = [...perTrip, ...months].sort((a, b) => b.amount - a.amount);
   return {
     total: items.reduce((s, i) => s + i.amount, 0),
-    trips: new Set(items.map((i) => i.trip_id)).size,
+    trips: new Set(perTrip.map((i) => i.trip_id)).size + months.reduce((s, m) => s + m.trips, 0),
+    milestones: perTrip.length,
+    monthly: months.length,
     items,
   };
 }

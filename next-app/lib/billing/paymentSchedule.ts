@@ -13,6 +13,7 @@ export type MilestoneDue = {
   label: string;
   pct: number;
   amount_usd: number;
+  requires_pod: boolean;
   raisable: boolean;
   blocked_reason?: "not_started" | "awaiting_pod";
 };
@@ -70,6 +71,7 @@ export function resolveMilestonesDue(
       label: m.label,
       pct: Number(m.pct),
       amount_usd: amount,
+      requires_pod: m.requires_pod,
       raisable,
       blocked_reason: raisable ? undefined : m.requires_pod ? "awaiting_pod" : "not_started",
     });

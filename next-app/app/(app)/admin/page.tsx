@@ -8,6 +8,7 @@ import { num, today, lab } from "@/lib/format";
 import { LoadingRows, PageLoading } from "@/lib/components/Loading";
 import { PageBand } from "@/lib/components/PageBand";
 import type { BootstrapPayload, Customer, Route, FxRate, RouteBorderPath, PaymentMilestone, RouteCostTemplateLine } from "@/lib/types";
+import { BILLING_CYCLES, BILLING_LABEL, isMonthly } from "@/lib/billing/monthly";
 import { useCompanyTimeZone } from "@/lib/components/CompanyTimeZone";
 import { Letterhead, useCompany } from "@/lib/components/Company";
 import { COMPANY_MAX, splitLines, type CompanyDetails, type CompanyField } from "@/lib/company";
@@ -37,6 +38,8 @@ type FieldConfig = {
   def?: string | number | boolean | ((timeZone: string) => string);
   hint?: string;
   opts?: string[];
+  // What each option shows, when its stored value isn't readable as is.
+  optLabels?: Record<string, string>;
   from?: "customers" | "routes";
   lab?: string;
 };
@@ -66,11 +69,16 @@ const ENT_UI: Record<string, { label: string; permission: "fleet" | "commercial"
       { k: "contact_email", label: "Email", type: "text" },
       { k: "payment_terms", label: "Payment terms", type: "text", def: "50% on loading, 50% on delivery. USD only.", hint: "Printed on their invoices." },
       { k: "payment_days", label: "Days to pay", type: "number", def: 0, hint: "0 means due on presentation." },
+      {
+        k: "billing", label: "Billing", type: "select", opts: BILLING_CYCLES, optLabels: BILLING_LABEL, def: "per_trip",
+        hint: "Monthly: one invoice a month for the trips delivered in it, raised from Billing → Monthly. With an advance, each trip's advance (the payment-schedule steps that don't need the POD) is still invoiced on its own. Update Payment terms to match.",
+      },
       { k: "is_active", label: "Active", type: "bool", def: true },
     ],
     row: (r) => ({
       t: String(r.name), s: [r.country, r.tpin].filter(Boolean).join(" · "),
       m: String(r.contact_email || r.contact_phone || ""), r: r.payment_days ? r.payment_days + "d" : "on presentation", off: !r.is_active,
+      tag: isMonthly(r.billing as string) ? ["violet", r.billing === "monthly_advance" ? "monthly, advance per trip" : "billed monthly"] : undefined,
     }),
   },
   trucks: {
@@ -1466,7 +1474,7 @@ function Field({
   } else if (field.type === "select") {
     control = (
       <select id={id} value={String(value ?? "")} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
-        {field.opts!.map((o) => <option key={o} value={o}>{o}</option>)}
+        {field.opts!.map((o) => <option key={o} value={o}>{field.optLabels?.[o] ?? o}</option>)}
       </select>
     );
   } else if (field.type === "fk") {

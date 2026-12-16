@@ -3,7 +3,7 @@ import { dayIn, m2, n2, today } from "@/lib/format";
 import { Letterhead, useCompany } from "@/lib/components/Company";
 import { t, catLabel, printDate, printSpan, statusLabel, type PrintLang } from "@/lib/print/translations";
 import type { BoardTrip, TripAllocation, TripCost, TripEvent } from "@/lib/types";
-import { costsByDay, costsByLeg, legTitle, type LegGroup } from "@/lib/trips/legs";
+import { costsByCategory, costsByDay, costsByLeg, legTitle, type LegGroup } from "@/lib/trips/legs";
 import { buildTripStatement } from "@/lib/tripStatement";
 import { useCompanyTimeZone } from "@/lib/components/CompanyTimeZone";
 
@@ -61,9 +61,9 @@ export function TripLedgerBody({
   lang: PrintLang;
   slim?: boolean;
   // The costs as the Cost docket shows them: as logged (the default), under
-  // each day, or under each stretch of road (with the trip's border times
-  // in `events`, see lib/trips/legs.ts).
-  group?: "day" | "route";
+  // each day, under each stretch of road (with the trip's border times in
+  // `events`, see lib/trips/legs.ts), or under each type of cost.
+  group?: "day" | "route" | "category";
   events?: TripEvent[];
 }) {
   const timeZone = useCompanyTimeZone();
@@ -84,6 +84,11 @@ export function TripLedgerBody({
     </tr>
   );
   const routeGroups: LegGroup[] = group === "route" ? costsByLeg(trip, costs, events, timeZone) : [];
+  const categoryGroups = group === "category" ? costsByCategory(costs) : [];
+  const pct = (part: number) => (total > 0 ? `${Math.round((part / total) * 100)}${lang === "fr" ? "\u00a0" : ""}%` : "—");
+  // "1,250 L · 1.21 per litre" for fuel that logged its litres.
+  const litres = (g: { liters: number; litersUsd: number }) =>
+    g.liters > 0 ? `${Math.round(g.liters).toLocaleString(lang === "fr" ? "fr-FR" : "en-US").replace(/\u202f/g, "\u00a0")}\u00a0L · ${n2(g.litersUsd / g.liters)} ${t(lang, "per_liter")}` : "";
 
   return (
     <>
@@ -154,6 +159,32 @@ export function TripLedgerBody({
           <div className="sec-title lt-first">{t(lang, "costs_count")}</div>
         </>
       ) : null}
+      {group === "category" && costs.length ? (
+        <>
+          <div className="sec-title lt-first">{t(lang, "by_category")}</div>
+          <table className="lt lt-route">
+            <thead>
+              <tr>
+                <th>{t(lang, "category")}</th>
+                <th className="num">{t(lang, "costs_count")}</th>
+                <th className="num">USD</th>
+                <th className="num">{t(lang, "share")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {categoryGroups.map((g) => (
+                <tr key={g.category}>
+                  <td>{catLabel(lang, g.category)}{litres(g) ? <span style={{ color: "#555" }}> · {litres(g)}</span> : null}</td>
+                  <td className="num">{g.costs.length}</td>
+                  <td className="num">{n2(g.totalUsd)}</td>
+                  <td className="num">{pct(g.totalUsd)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="sec-title lt-first">{t(lang, "costs_count")}</div>
+        </>
+      ) : null}
       <table className="lt">
         <thead>
           <tr>
@@ -172,6 +203,14 @@ export function TripLedgerBody({
             <Fragment key={g.day}>
               <tr className="lt-group">
                 <td colSpan={5}>{printDate(lang, g.day)} <span>· {costCount(g.costs.length, lang)}</span></td>
+                <td className="num">{n2(g.totalUsd)}</td>
+              </tr>
+              {g.costs.map(costRow)}
+            </Fragment>
+          )) : group === "category" ? categoryGroups.map((g) => (
+            <Fragment key={g.category}>
+              <tr className="lt-group">
+                <td colSpan={5}>{catLabel(lang, g.category)} <span>· {costCount(g.costs.length, lang)}{litres(g) ? ` · ${litres(g)}` : ""}</span></td>
                 <td className="num">{n2(g.totalUsd)}</td>
               </tr>
               {g.costs.map(costRow)}

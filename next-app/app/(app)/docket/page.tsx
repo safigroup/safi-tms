@@ -12,7 +12,7 @@ import { LoadingRows, PageLoading } from "@/lib/components/Loading";
 import { TripLedgerBody } from "@/lib/components/TripLedgerBody";
 import type { PrintLang } from "@/lib/print/translations";
 import type { AuditLogEntry, BootstrapPayload, BoardTrip, FxRate, TripAllocation, TripCost, TripDocument, TripEvent } from "@/lib/types";
-import { costsByDay, costsByLeg, type LegGroup } from "@/lib/trips/legs";
+import { costsByCategory, costsByDay, costsByLeg, type LegGroup } from "@/lib/trips/legs";
 import { RecallPanel } from "./recall";
 import { buildTripStatement } from "@/lib/tripStatement";
 import { useCompanyTimeZone } from "@/lib/components/CompanyTimeZone";
@@ -50,12 +50,13 @@ const emptyDraft = (timeZone: string): CostDraft => ({ cat: CATS[0], amt: "", cu
 const CAN_MANAGE_TRIPS = ["owner", "admin", "ops"];
 const CAN_OVERRIDE_RECORDS = ["owner", "admin"];
 
-type CostView = "latest" | "day" | "route";
+type CostView = "latest" | "day" | "route" | "category";
 const COST_VIEW_KEY = "safi:docket-costs";
 const COST_VIEWS: { key: CostView; label: string; title: string }[] = [
   { key: "latest", label: "Latest first", title: "Every cost and allocation as logged, newest first." },
   { key: "day", label: "By day", title: "The trip's costs under the day each was paid, oldest first, with a total for each day." },
   { key: "route", label: "By route", title: "The trip's costs under each stretch of road and each border, in route order, with a total for each." },
+  { key: "category", label: "By category", title: "The trip's costs under each type (fuel, border fees, …), the biggest first, with a total and share for each." },
 ];
 
 // "Thu 20 Nov 2026" and "Thu 20 Nov", from YYYY-MM-DD.
@@ -149,7 +150,7 @@ export default function DocketPage() {
   const [editingCostId, setEditingCostId] = useState<string | null>(null);
   const [selectedCostIds, setSelectedCostIds] = useState<Set<string>>(new Set());
   // The ledger to print, laid out as the costs are shown (Show).
-  const [printJob, setPrintJob] = useState<{ trip: BoardTrip; costs: TripCost[]; allocations: TripAllocation[]; lang: PrintLang; group?: "day" | "route"; events?: TripEvent[] } | null>(null);
+  const [printJob, setPrintJob] = useState<{ trip: BoardTrip; costs: TripCost[]; allocations: TripAllocation[]; lang: PrintLang; group?: "day" | "route" | "category"; events?: TripEvent[] } | null>(null);
   const [preparingPrint, setPreparingPrint] = useState(false);
   const [printLang, setPrintLang] = useState<PrintLang>("en");
   // Only money the company paid goes in a cashbook account; a driver-float
@@ -173,6 +174,7 @@ export default function DocketPage() {
     const base = { trip, costs, allocations, lang: printLang };
     if (costView === "latest") return setPrintJob(base);
     if (costView === "day") return setPrintJob({ ...base, group: "day" });
+    if (costView === "category") return setPrintJob({ ...base, group: "category" });
     let events = history?.tripId === trip.trip_id ? history.events : null;
     if (!events) {
       setPreparingPrint(true);
@@ -575,6 +577,27 @@ export default function DocketPage() {
                 </Fragment>
               ))}
             </ul>
+          ) : costs.length && costView === "category" ? (
+            <ul className="list">
+              {costsByCategory(costs).map((g) => (
+                <Fragment key={g.category}>
+                  <li className="feed-group">
+                    <div>
+                      <b>{lab(g.category).replace(/^./, (x) => x.toUpperCase())}</b>
+                      <span>
+                        {g.costs.length} cost{g.costs.length === 1 ? "" : "s"}
+                        {g.liters > 0 ? ` · ${g.liters.toLocaleString("en-US", { maximumFractionDigits: 0 })} L · ${m2(g.litersUsd / g.liters)} per litre` : ""}
+                      </span>
+                    </div>
+                    <div className="feed-group-amt">
+                      <b>{m2(g.totalUsd)}</b>
+                      <span>{shareOf(g.totalUsd, costsTotal)}</span>
+                    </div>
+                  </li>
+                  {g.costs.map(costRow)}
+                </Fragment>
+              ))}
+            </ul>
           ) : costs.length && costView === "route" && trip ? (
             history?.tripId === tripId && history.events ? (
               <RouteGroups groups={costsByLeg(trip, costs, history.events, timeZone)} total={costsTotal} timeZone={timeZone} costRow={costRow} />
@@ -779,7 +802,7 @@ function LedgerPrintSheet({
   costs: TripCost[];
   allocations: TripAllocation[];
   lang: PrintLang;
-  group?: "day" | "route";
+  group?: "day" | "route" | "category";
   events?: TripEvent[];
   onDone: () => void;
 }) {

@@ -3521,6 +3521,23 @@ table.sum-table tr.sum-total td {
   font-variant-numeric: tabular-nums
 }
 
+/* A monthly invoice: a line per trip, its details under the first line. */
+#sheet table.month-lines td {
+  font-size: 12px;
+  vertical-align: top
+}
+
+#sheet .inv-sub {
+  margin-top: 2px;
+  font-size: 10.5px;
+  color: #555;
+  line-height: 1.35
+}
+
+#sheet table.month-lines td.num {
+  white-space: nowrap
+}
+
 #sheet .sec-title {
   font-family: var(--mono);
   font-size: 10px;
@@ -5301,6 +5318,16 @@ ul.list li.feed-row {
 
 .recall-head .pill {
   margin-right: 4px
+}
+
+/* Billing -> Monthly: the amount a ticked trip adds to the invoice. */
+.recall-head .month-amt {
+  margin-left: auto;
+  padding-left: 10px;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap
 }
 
 .recall-was,

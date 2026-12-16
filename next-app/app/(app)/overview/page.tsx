@@ -224,7 +224,12 @@ function opsFigs(data: BootstrapPayload, current: Period, previous: Period, time
 }
 
 function ReadyToInvoice({ data }: { data: BootstrapPayload }) {
-  const ready = readyToInvoice(data.billable);
+  const timeZone = useCompanyTimeZone();
+  const ready = readyToInvoice(data.billable, data.monthly, today(timeZone));
+  const what = [
+    ready.milestones ? `${ready.milestones} milestone${ready.milestones === 1 ? "" : "s"}` : null,
+    ready.monthly ? `${ready.monthly} monthly invoice${ready.monthly === 1 ? "" : "s"}` : null,
+  ].filter(Boolean).join(" and ");
   return (
     <section className="panel">
       <div className="panel-head">
@@ -235,17 +240,17 @@ function ReadyToInvoice({ data }: { data: BootstrapPayload }) {
         <div className="dash-figure">{m0(ready.total)}</div>
         <div className="r-sub">
           {ready.items.length
-            ? `${ready.items.length} milestone${ready.items.length === 1 ? "" : "s"} on ${ready.trips} trip${ready.trips === 1 ? "" : "s"} can be invoiced now`
+            ? `${what} on ${ready.trips} trip${ready.trips === 1 ? "" : "s"} can be invoiced now`
             : "Nothing can be invoiced right now."}
         </div>
       </div>
       {ready.items.length ? (
         <ul className="list link-list">
           {ready.items.slice(0, INVOICE_ITEMS_SHOWN).map((i) => (
-            <li key={i.trip_id + i.label}>
-              <Link className="link-row" href={`/billing?trip=${i.trip_id}`}>
+            <li key={i.key}>
+              <Link className="link-row" href={i.href}>
                 <div>
-                  <div className="r-no">{i.trip_no}</div>
+                  <div className="r-no">{i.no}</div>
                   <div className="r-title" style={{ fontSize: 15 }}>{i.customer}</div>
                   <div className="r-sub">{i.label}</div>
                 </div>

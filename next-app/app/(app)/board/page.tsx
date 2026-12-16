@@ -68,6 +68,10 @@ function lateBy(t: BoardTrip) {
 // is held back only by a missing POD -- the same projection Billing uses,
 // rather than assuming half the revenue.
 function podHeldUsd(data: BootstrapPayload, tripId: string) {
+  // A monthly-billed customer's trip: all that's left goes on the monthly
+  // invoice, which needs the POD.
+  const m = data.monthly.find((x) => x.trip_id === tripId);
+  if (m) return m.pod_in_hand ? 0 : m.remaining;
   const b = data.billable.find((x) => x.trip_id === tripId);
   return (b?.milestones_due ?? []).filter((m) => m.blocked_reason === "awaiting_pod").reduce((s, m) => s + m.amount_usd, 0);
 }

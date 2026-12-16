@@ -11,6 +11,7 @@ import { setActiveOrg } from "@/app/(app)/actions";
 import type { Organization } from "@/lib/types";
 import { useCompanyTimeZone } from "@/lib/components/CompanyTimeZone";
 import { dayIn } from "@/lib/format";
+import { isDue } from "@/lib/billing/monthly";
 import { andList, fxStatus, shortDay } from "@/lib/fx/schedule";
 
 // Mirrors CAN_USE_CASHBOOK (lib/auth/permissions.ts) -- the link is only
@@ -199,7 +200,10 @@ export function Nav({
   const rolling = data?.board.filter((t) => ["loading", "in_transit", "at_border"].includes(t.status)).length ?? 0;
   const pod = data?.board.filter((t) => t.status === "delivered" && !t.pod_in_hand).length ?? 0;
   const overdue = data?.ar.filter((i) => i.days_overdue > 0).length ?? 0;
-  const billing = (data?.billable.length ?? 0) + overdue;
+  // A monthly-billed customer whose month is over counts once, for its invoice.
+  const todayIso = fetchedAt ? dayIn(timeZone)(fetchedAt) : null;
+  const monthlyDue = todayIso ? new Set((data?.monthly ?? []).filter((t) => isDue(t, todayIso)).map((t) => t.customer_id)).size : 0;
+  const billing = (data?.billable.length ?? 0) + monthlyDue + overdue;
 
   // [count, needs action]: trips on the road, POD to chase, things to bill,
   // exchange rates to update.

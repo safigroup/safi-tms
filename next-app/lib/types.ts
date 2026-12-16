@@ -1,7 +1,7 @@
 // Shapes returned by /api/bootstrap, matching the trip_board/billable views
 // and reference tables exactly (index.html's S.board / S.billable / etc).
 
-import type { BillingCycle, MonthlyTrip } from "@/lib/billing/monthly";
+import type { BillingCycle, PeriodTrip } from "@/lib/billing/periodic";
 
 export type OrgRole = "owner" | "admin" | "ops" | "finance" | "viewer";
 
@@ -117,7 +117,7 @@ export type Customer = {
   name: string;
   country: string | null;
   is_active: boolean;
-  // How their trips are invoiced (lib/billing/monthly.ts).
+  // How their trips are invoiced (lib/billing/periodic.ts).
   billing: BillingCycle;
   payment_days: number;
 };
@@ -384,7 +384,7 @@ export type ArInvoice = {
   trips: string | null;
   cancelled_at: string | null;
   cancel_reason: string | null;
-  // A monthly invoice's month (first and last day); null otherwise.
+  // A period invoice's first and last days (a month, or half of one); null otherwise.
   period_start: string | null;
   period_end: string | null;
   trip_count: number;
@@ -584,10 +584,11 @@ export type BootstrapPayload = {
   userId: string;
   board: BoardTrip[];
   // Trips invoiced trip by trip, with what can be raised for each; a
-  // monthly-billed customer's trips only for their advances.
+  // customer billed by period only for their advances.
   billable: BillableTrip[];
-  // Monthly-billed customers' delivered trips with money still to invoice.
-  monthly: MonthlyTrip[];
+  // Delivered trips of customers billed by period (monthly or bi-weekly)
+  // with money still to invoice.
+  periodic: PeriodTrip[];
   ar: ArInvoice[];
   fx: FxRate[];
   customers: Customer[];

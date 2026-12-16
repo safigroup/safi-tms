@@ -34,6 +34,7 @@ import {
   type TripCrossing,
 } from "@/lib/dashboard/trends";
 import type { BootstrapPayload } from "@/lib/types";
+import { periodicNoun } from "@/lib/billing/periodic";
 
 // Mirrors CAN_SEE_FINANCE_OVERVIEW (lib/auth/permissions.ts); the
 // collections endpoint enforces it.
@@ -225,10 +226,10 @@ function opsFigs(data: BootstrapPayload, current: Period, previous: Period, time
 
 function ReadyToInvoice({ data }: { data: BootstrapPayload }) {
   const timeZone = useCompanyTimeZone();
-  const ready = readyToInvoice(data.billable, data.monthly, today(timeZone));
+  const ready = readyToInvoice(data.billable, data.periodic, today(timeZone));
   const what = [
     ready.milestones ? `${ready.milestones} milestone${ready.milestones === 1 ? "" : "s"}` : null,
-    ready.monthly ? `${ready.monthly} monthly invoice${ready.monthly === 1 ? "" : "s"}` : null,
+    ready.periods ? `${ready.periods} ${periodicNoun(ready.periodCycles, ready.periods)}` : null,
   ].filter(Boolean).join(" and ");
   return (
     <section className="panel">

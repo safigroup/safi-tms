@@ -1,7 +1,6 @@
 import { dayIn, waitLabel } from "@/lib/format";
 import type { ArInvoice, BillableTrip, BoardTrip, FxRate } from "@/lib/types";
-import { monthlyByCustomer, type MonthlyTrip } from "@/lib/billing/monthly";
-import { monthName } from "@/lib/trucks/salaries";
+import { CYCLE_LABEL, periodLabel, periodicByCustomer, type PeriodTrip } from "@/lib/billing/periodic";
 
 // Everything the Overview page shows, derived from data the app already
 // loads (/api/bootstrap) -- pure functions so the figures can be checked
@@ -94,33 +93,35 @@ export function needsAttention(board: BoardTrip[], now: number): Attention[] {
   return items.sort((a, b) => (a.severity === b.severity ? 0 : a.severity === "bad" ? -1 : 1));
 }
 
-// Milestones that can be invoiced right now, and monthly customers whose
-// month's invoice is due -- the same projections Billing uses, so the total
-// matches what Billing offers to raise.
-export function readyToInvoice(billable: BillableTrip[], monthly: MonthlyTrip[], todayIso: string) {
+// Milestones that can be invoiced right now, and customers billed by period
+// whose period's invoice is due -- the same projections Billing uses, so the
+// total matches what Billing offers to raise.
+export function readyToInvoice(billable: BillableTrip[], periodic: PeriodTrip[], todayIso: string) {
   const perTrip = billable.flatMap((b) =>
     b.milestones_due
       .filter((m) => m.raisable)
       .map((m) => ({ key: b.trip_id + m.label, trip_id: b.trip_id, no: b.trip_no, customer: b.customer, label: m.label, amount: m.amount_usd, href: `/billing?trip=${b.trip_id}` })),
   );
-  const months = monthlyByCustomer(monthly, todayIso)
-    .filter((c) => c.dueMonth)
+  const periods = periodicByCustomer(periodic, todayIso)
+    .filter((c) => c.duePeriod)
     .map((c) => ({
-      key: "m:" + c.customer_id,
+      key: "p:" + c.customer_id,
       trip_id: null,
-      no: `${monthName(c.dueMonth!)} invoice`,
+      no: `${periodLabel(c.duePeriod!.start, c.duePeriod!.end)} invoice`,
       customer: c.customer,
-      label: `Monthly · ${c.due.length} trip${c.due.length === 1 ? "" : "s"}`,
+      label: `${CYCLE_LABEL[c.cycle]} · ${c.due.length} trip${c.due.length === 1 ? "" : "s"}`,
       amount: c.dueAmount,
       href: `/billing?customer=${c.customer_id}`,
       trips: c.due.length,
+      cycle: c.cycle,
     }));
-  const items = [...perTrip, ...months].sort((a, b) => b.amount - a.amount);
+  const items = [...perTrip, ...periods].sort((a, b) => b.amount - a.amount);
   return {
     total: items.reduce((s, i) => s + i.amount, 0),
-    trips: new Set(perTrip.map((i) => i.trip_id)).size + months.reduce((s, m) => s + m.trips, 0),
+    trips: new Set(perTrip.map((i) => i.trip_id)).size + periods.reduce((s, m) => s + m.trips, 0),
     milestones: perTrip.length,
-    monthly: months.length,
+    periods: periods.length,
+    periodCycles: periods.map((p) => p.cycle),
     items,
   };
 }

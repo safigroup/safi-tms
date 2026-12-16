@@ -8,7 +8,7 @@ import { num, today, lab } from "@/lib/format";
 import { LoadingRows, PageLoading } from "@/lib/components/Loading";
 import { PageBand } from "@/lib/components/PageBand";
 import type { BootstrapPayload, Customer, Route, FxRate, RouteBorderPath, PaymentMilestone, RouteCostTemplateLine } from "@/lib/types";
-import { BILLING_CYCLES, BILLING_LABEL, isMonthly } from "@/lib/billing/monthly";
+import { BILLING_CYCLES, BILLING_LABEL, cycleOf, withAdvance } from "@/lib/billing/periodic";
 import { useCompanyTimeZone } from "@/lib/components/CompanyTimeZone";
 import { Letterhead, useCompany } from "@/lib/components/Company";
 import { COMPANY_MAX, splitLines, type CompanyDetails, type CompanyField } from "@/lib/company";
@@ -71,14 +71,18 @@ const ENT_UI: Record<string, { label: string; permission: "fleet" | "commercial"
       { k: "payment_days", label: "Days to pay", type: "number", def: 0, hint: "0 means due on presentation." },
       {
         k: "billing", label: "Billing", type: "select", opts: BILLING_CYCLES, optLabels: BILLING_LABEL, def: "per_trip",
-        hint: "Monthly: one invoice a month for the trips delivered in it, raised from Billing → Monthly. With an advance, each trip's advance (the payment-schedule steps that don't need the POD) is still invoiced on its own. Update Payment terms to match.",
+        hint: "Monthly or bi-weekly (1st–15th, then 16th–month end): one invoice a period for the trips delivered in it, raised from Billing → By period. With an advance, each trip's advance (the payment-schedule steps that don't need the POD) is still invoiced on its own. Update Payment terms to match.",
       },
       { k: "is_active", label: "Active", type: "bool", def: true },
     ],
     row: (r) => ({
       t: String(r.name), s: [r.country, r.tpin].filter(Boolean).join(" · "),
       m: String(r.contact_email || r.contact_phone || ""), r: r.payment_days ? r.payment_days + "d" : "on presentation", off: !r.is_active,
-      tag: isMonthly(r.billing as string) ? ["violet", r.billing === "monthly_advance" ? "monthly, advance per trip" : "billed monthly"] : undefined,
+      tag: cycleOf(r.billing as string)
+        ? ["violet", withAdvance(r.billing as string)
+          ? `${cycleOf(r.billing as string) === "monthly" ? "monthly" : "bi-weekly"}, advance per trip`
+          : `billed ${cycleOf(r.billing as string) === "monthly" ? "monthly" : "bi-weekly"}`]
+        : undefined,
     }),
   },
   trucks: {

@@ -45,7 +45,8 @@ type RouteSetting = {
   billed: { trips: number; delivered: number; low: number | null; high: number | null };
 };
 
-type Payload = { page: { slug: string; live: boolean }; canPublish: boolean; requests: QuoteRequest[]; routes: RouteSetting[] | null };
+type Visits = { days: number; total: number; company: number; byRoute: Record<string, number> };
+type Payload = { page: { slug: string; live: boolean }; canPublish: boolean; requests: QuoteRequest[]; routes: RouteSetting[] | null; visits: Visits };
 
 const PACKING: Record<QuoteRequest["packing"], string> = { container_40: "40ft container", container_20: "20ft container", loose: "Loose or bagged" };
 const STATUS: Record<QuoteRequest["status"], [string, string]> = {
@@ -121,12 +122,13 @@ export default function QuotesPage() {
           { key: "quoted", k: "Quoted", v: count("quoted"), on: filter === "quoted", onClick: () => setFilter(filter === "quoted" ? "all" : "quoted") },
           { key: "won", k: "Won", v: count("won"), tone: count("won") ? "pos" : undefined, on: filter === "won", onClick: () => setFilter(filter === "won" ? "all" : "won") },
           { key: "lost", k: "Lost", v: count("lost"), on: filter === "lost", onClick: () => setFilter(filter === "lost" ? "all" : "lost") },
+          { key: "visits", k: `Page visits, ${got.visits.days} days`, v: got.visits.total, n: "people, once a page a day" },
         ] : undefined}
       />
       {error ? <div className="note bad">{error}</div> : null}
 
       {tab === "routes" && got?.canPublish && got.routes ? (
-        <PublishPanel key={JSON.stringify(got.routes) + got.page.live} page={got.page} routes={got.routes} onSaved={load} />
+        <PublishPanel key={JSON.stringify(got.routes) + got.page.live} page={got.page} routes={got.routes} visits={got.visits} onSaved={load} />
       ) : (
         <div className="grid">
           <section className="panel">
@@ -221,7 +223,7 @@ function RequestDetail({ r, onStatus }: { r: QuoteRequest; onStatus: (s: QuoteRe
 
 type Draft = { shown: boolean; price: string; validUntil: string };
 
-function PublishPanel({ page, routes, onSaved }: { page: Payload["page"]; routes: RouteSetting[]; onSaved: () => Promise<void> }) {
+function PublishPanel({ page, routes, visits, onSaved }: { page: Payload["page"]; routes: RouteSetting[]; visits: Visits; onSaved: () => Promise<void> }) {
   const [live, setLive] = useState(page.live);
   const [drafts, setDrafts] = useState<Record<string, Draft>>(() =>
     Object.fromEntries(routes.map((r) => [r.routeId, { shown: r.shown, price: r.priceFromUsd !== null ? String(r.priceFromUsd) : "", validUntil: r.validUntil ?? "" }])),
@@ -258,6 +260,7 @@ function PublishPanel({ page, routes, onSaved }: { page: Payload["page"]; routes
             <div className="r-title">Your quote page</div>
             <div className="r-mono" style={{ fontSize: 13, overflowWrap: "anywhere" }}><a href={`/q/${page.slug}`} target="_blank" rel="noopener noreferrer">{link.replace(/^https?:\/\//, "")}</a></div>
             <div className="r-sub">English and French · name and contact details from Admin → Company · requests emailed to owners and admins</div>
+            <div className="r-sub">{visits.company} {visits.company === 1 ? "visit" : "visits"} to this page and {visits.total - visits.company} to its routes in the last {visits.days} days</div>
           </div>
           <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
             <label style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 600 }}>
@@ -282,6 +285,7 @@ function PublishPanel({ page, routes, onSaved }: { page: Payload["page"]; routes
                 <th scope="col">From price</th>
                 <th scope="col">Valid until</th>
                 <th scope="col">Billed on your trips, last 12 months</th>
+                <th scope="col">Visits, {visits.days} days</th>
               </tr>
             </thead>
             <tbody>
@@ -300,6 +304,7 @@ function PublishPanel({ page, routes, onSaved }: { page: Payload["page"]; routes
                       <div className="num">{r.billed.low !== null ? (r.billed.low === r.billed.high ? m0(r.billed.low) : `${m0(r.billed.low)} – ${m0(r.billed.high!)}`) : "—"}</div>
                       <div className="r-mono">{r.billed.trips} {r.billed.trips === 1 ? "trip" : "trips"} · {r.billed.delivered >= MIN_TRIPS ? "times shown" : `times show after ${MIN_TRIPS} deliveries`}</div>
                     </td>
+                    <td className="num">{visits.byRoute[r.routeId] ?? 0}</td>
                   </tr>
                 );
               })}

@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { COPY } from "@/lib/quotes/copy";
 import { loadQuotePage } from "@/lib/quotes/public";
 import { QuoteFooter, QuoteHeader, quoteLang, withLang } from "../parts";
+import { ViewCounter } from "../ViewCounter";
 import s from "../quote.module.css";
 
 // A company's public quote page: every route it publishes, with its "from"
@@ -108,6 +109,7 @@ export default async function CompanyQuotePage({ params, searchParams }: Props) 
         </section>
       </main>
       <QuoteFooter page={page} lang={lang} />
+      <ViewCounter page={page.slug} />
     </div>
   );
 }

@@ -5,6 +5,8 @@ export type Milestone = {
   customer_id: string | null;
   label: string;
   pct: number;
+  // The amount typed in Admin; null on rows saved before amounts existed.
+  amount: number | null;
   requires_pod: boolean;
 };
 
@@ -42,8 +44,17 @@ export function resolveMilestonesDue(
     .slice()
     .sort((a, b) => a.seq - b.seq);
 
+  // The share through each milestone comes from the amounts typed in Admin
+  // when every row has one -- freight x amounts so far / all the amounts,
+  // rounded once, so a trip whose freight is the schedule's total is billed
+  // exactly what was typed -- and from the stored percentages (rounded to 2
+  // decimals) otherwise. raise_invoice() does the same.
+  const totalAmount = schedule.reduce((s, m) => s + Number(m.amount ?? 0), 0);
+  const byAmount = totalAmount > 0 && schedule.every((m) => m.amount != null && Number(m.amount) > 0);
+
   const due: MilestoneDue[] = [];
   let cumPct = 0;
+  let cumAmount = 0;
   // Advances after every milestone (skipped or not) so each amount is
   // relative to what raising the prior ones in this same list would have
   // left outstanding -- matching raise_invoice()'s own sequential math.
@@ -60,7 +71,9 @@ export function resolveMilestonesDue(
   let baseline = alreadyInvoicedUsd;
   for (const m of schedule) {
     cumPct += Number(m.pct);
-    const cumTarget = Math.round(((trip.revenue_usd * cumPct) / 100) * 100) / 100;
+    cumAmount += Number(m.amount ?? 0);
+    const share = byAmount ? (trip.revenue_usd * cumAmount) / totalAmount : (trip.revenue_usd * cumPct) / 100;
+    const cumTarget = Math.round(share * 100) / 100;
     const amount = Math.round((cumTarget - baseline) * 100) / 100;
     baseline = Math.max(baseline, cumTarget);
     if (amount <= 0.01) continue;

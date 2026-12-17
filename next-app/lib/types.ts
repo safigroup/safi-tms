@@ -338,6 +338,17 @@ export type TripDocument = {
 
 // A row of a payment schedule as configured (Admin), before being resolved
 // against any particular trip -- see MilestoneDue for that.
+// A saved payment-schedule step, as /api/bootstrap lists them: the company
+// default when customer_id is null, else that customer's own.
+export type ScheduleRow = {
+  seq: number;
+  customer_id: string | null;
+  label: string;
+  pct: number;
+  amount: number | null;
+  requires_pod: boolean;
+};
+
 export type PaymentMilestone = {
   label: string;
   amount: number | null;
@@ -589,6 +600,7 @@ export type BootstrapPayload = {
   // Delivered trips of customers billed by period (monthly or bi-weekly)
   // with money still to invoice.
   periodic: PeriodTrip[];
+  paymentMilestones: ScheduleRow[];
   ar: ArInvoice[];
   fx: FxRate[];
   customers: Customer[];

@@ -6642,3 +6642,610 @@ a.quote-primary:hover {
     grid-template-columns: minmax(0, 1fr)
   }
 }
+
+/* Admin: the five record lists and their pop-up (app/(app)/admin/records.tsx) */
+.rec-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap
+}
+
+.rec-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--rule)
+}
+
+.rec-tools input[type="search"] {
+  flex: 1 1 240px;
+  width: auto;
+  min-width: 0
+}
+
+.rec-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px
+}
+
+.rec-scroll {
+  overflow-x: auto
+}
+
+.rec-table {
+  width: 100%;
+  min-width: 760px;
+  border-collapse: separate;
+  border-spacing: 0
+}
+
+.rec-table th {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+  text-align: left;
+  padding: 11px 16px;
+  border-bottom: 1px solid var(--rule)
+}
+
+.rec-table td {
+  padding: 13px 16px;
+  border-bottom: 1px solid var(--rule-soft);
+  vertical-align: top;
+  font-size: 14px
+}
+
+.rec-table tbody tr {
+  cursor: pointer
+}
+
+.rec-table tbody tr:hover td {
+  background: var(--stamp-wash)
+}
+
+.rec-table tbody tr:last-child td {
+  border-bottom: none
+}
+
+.rec-table tr.off td:not(.rec-act) {
+  opacity: .55
+}
+
+.rec-a {
+  overflow-wrap: anywhere
+}
+
+.rec-table td:first-child .rec-a {
+  font-weight: 600;
+  font-size: 14.5px
+}
+
+.rec-b {
+  margin-top: 3px;
+  font-size: 12.5px;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere
+}
+
+.rec-num {
+  font-family: var(--mono);
+  font-size: 13px;
+  white-space: nowrap
+}
+
+.rec-act {
+  text-align: right;
+  white-space: nowrap
+}
+
+.rec-edit {
+  height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--field-bg);
+  color: var(--stamp);
+  font: 600 13px var(--sans);
+  cursor: pointer
+}
+
+.rec-edit:hover {
+  border-color: var(--stamp)
+}
+
+@media(max-width:760px) {
+  .rec-table {
+    min-width: 0
+  }
+
+  .rec-table thead {
+    display: none
+  }
+
+  .rec-table,
+  .rec-table tbody,
+  .rec-table tr,
+  .rec-table td {
+    display: block
+  }
+
+  .rec-table tr {
+    position: relative;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--rule-soft)
+  }
+
+  .rec-table td {
+    padding: 2px 0;
+    border: none;
+    text-align: left !important
+  }
+
+  .rec-table tbody tr:hover td {
+    background: none
+  }
+
+  .rec-table td:first-child {
+    padding-right: 84px
+  }
+
+  .rec-table td:not(:first-child):not(.rec-act)::before {
+    content: attr(data-label);
+    display: block;
+    margin-top: 8px;
+    font-family: var(--mono);
+    font-size: 9.5px;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+    color: var(--ink-soft)
+  }
+
+  .rec-table td.rec-act {
+    position: absolute;
+    top: 12px;
+    right: 16px;
+    padding: 0
+  }
+}
+
+.rec-dialog {
+  width: min(780px, calc(100vw - 32px));
+  max-width: none;
+  max-height: calc(100dvh - 48px);
+  margin: auto;
+  padding: 0;
+  border: none;
+  border-radius: 16px;
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: 0 24px 60px rgba(16, 24, 40, .28);
+  overflow: hidden
+}
+
+.rec-dialog::backdrop {
+  background: rgba(20, 22, 26, .5)
+}
+
+.rec-form {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 48px)
+}
+
+.rec-head {
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 20px 24px 16px;
+  border-bottom: 1px solid var(--rule)
+}
+
+.rec-kicker {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--ink-soft)
+}
+
+.rec-title {
+  margin: 4px 0 0;
+  font-family: var(--cond);
+  font-weight: 700;
+  font-size: 21px;
+  line-height: 1.25;
+  overflow-wrap: anywhere
+}
+
+.rec-close {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink-soft);
+  cursor: pointer
+}
+
+.rec-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 18px 24px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px
+}
+
+.rec-sec h3 {
+  margin: 0 0 12px;
+  font-family: var(--cond);
+  font-weight: 700;
+  font-size: 15px
+}
+
+.rec-sec-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-bottom: 12px
+}
+
+.rec-sec-head h3 {
+  margin: 0
+}
+
+.rec-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  column-gap: 14px
+}
+
+.rec-grid .field {
+  min-width: 0
+}
+
+.rec-grid .span2 {
+  grid-column: span 2
+}
+
+.rec-grid .span3 {
+  grid-column: span 3
+}
+
+.rec-grid .span4 {
+  grid-column: span 4
+}
+
+.rec-choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px
+}
+
+.rec-choice label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  color: var(--ink-soft);
+  font-size: 13px;
+  cursor: pointer
+}
+
+.rec-choice label.on {
+  border-color: var(--stamp);
+  background: var(--stamp-wash);
+  color: var(--stamp);
+  font-weight: 600
+}
+
+.rec-mini {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  overflow: hidden
+}
+
+.rec-mini th {
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+  text-align: left;
+  padding: 9px 10px;
+  border-bottom: 1px solid var(--rule);
+  background: var(--ground)
+}
+
+.rec-mini td {
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--rule-soft);
+  vertical-align: middle
+}
+
+.rec-mini tbody tr:last-child td {
+  border-bottom: none
+}
+
+.rec-mini tfoot td {
+  border-top: 1px solid var(--rule);
+  border-bottom: none;
+  background: var(--ground)
+}
+
+input.rec-amt:not([type="checkbox"]):not([type="radio"]) {
+  text-align: right;
+  font-family: var(--mono);
+  font-size: 14px
+}
+
+.rec-share {
+  text-align: right;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  color: var(--ink-soft);
+  white-space: nowrap
+}
+
+.rec-total {
+  color: var(--ink);
+  font-weight: 600;
+  font-size: 13.5px
+}
+
+.rec-check {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13.5px;
+  cursor: pointer
+}
+
+.rec-x {
+  text-align: right
+}
+
+.rec-remove {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--field-bg);
+  color: var(--ink-soft);
+  font-size: 17px;
+  line-height: 1;
+  cursor: pointer
+}
+
+.rec-remove:hover {
+  border-color: var(--alert);
+  color: var(--alert)
+}
+
+.rec-add {
+  height: 36px;
+  padding: 0 12px;
+  border: 1px dashed var(--rule);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--stamp);
+  font: 600 13px var(--sans);
+  white-space: nowrap;
+  cursor: pointer
+}
+
+.rec-add:disabled {
+  opacity: .5;
+  cursor: default
+}
+
+.rec-note {
+  margin: 10px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink-soft)
+}
+
+.rec-ways {
+  display: flex;
+  flex-direction: column;
+  gap: 8px
+}
+
+.rec-sub {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: var(--ink-soft)
+}
+
+.rec-way {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--field-bg)
+}
+
+.rec-way-add {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto;
+  gap: 8px;
+  align-items: center
+}
+
+.rec-foot {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 24px;
+  border-top: 1px solid var(--rule);
+  background: var(--ground)
+}
+
+.rec-btns {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px
+}
+
+.rec-btn {
+  height: 44px;
+  padding: 0 18px;
+  border: 1px solid var(--rule);
+  border-radius: 9px;
+  background: var(--field-bg);
+  color: var(--ink);
+  font: 600 14px var(--sans);
+  cursor: pointer
+}
+
+.rec-btn.main {
+  border-color: var(--stamp);
+  background: var(--stamp);
+  color: #fff
+}
+
+.rec-btn.main:hover {
+  background: var(--stamp-hover)
+}
+
+.rec-btn.bad {
+  border-color: var(--alert);
+  background: var(--alert);
+  color: #fff
+}
+
+.rec-btn.link-bad {
+  padding: 0 4px;
+  border: none;
+  background: none;
+  color: var(--alert)
+}
+
+.rec-btn:disabled {
+  opacity: .6;
+  cursor: default
+}
+
+.rec-dirty {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--waiting)
+}
+
+.rec-warn {
+  font-size: 14px;
+  font-weight: 600
+}
+
+.rec-default {
+  max-width: 860px
+}
+
+@media(max-width:640px) {
+  .rec-dialog {
+    width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    margin: 0;
+    border-radius: 0
+  }
+
+  .rec-form {
+    height: 100dvh;
+    max-height: 100dvh
+  }
+
+  .rec-head {
+    padding: 12px 16px
+  }
+
+  .rec-body {
+    padding: 16px
+  }
+
+  .rec-grid {
+    grid-template-columns: minmax(0, 1fr)
+  }
+
+  .rec-grid .field {
+    grid-column: auto !important
+  }
+
+  .rec-foot {
+    padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px))
+  }
+
+  .rec-foot .rec-btns {
+    flex: 1 1 auto;
+    justify-content: flex-end
+  }
+
+  .rec-mini thead {
+    display: none
+  }
+
+  .rec-mini,
+  .rec-mini tbody,
+  .rec-mini tfoot {
+    display: block
+  }
+
+  .rec-mini tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
+    gap: 8px;
+    align-items: center;
+    padding: 10px;
+    border-bottom: 1px solid var(--rule-soft)
+  }
+
+  .rec-mini td {
+    display: block;
+    padding: 0;
+    border: none !important;
+    background: none !important
+  }
+
+  .rec-mini td.rec-wide {
+    grid-column: 1 / -1
+  }
+
+  .rec-way-add {
+    grid-template-columns: minmax(0, 1fr)
+  }
+}

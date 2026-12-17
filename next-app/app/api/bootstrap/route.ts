@@ -138,6 +138,9 @@ export async function GET() {
     board: board.rows,
     billable: billableWithMilestones,
     periodic,
+    // Every payment schedule: the company default (customer_id null) and
+    // customers' own, for Admin's lists and pop-ups.
+    paymentMilestones: milestones.rows,
     ar: ar.rows,
     fx: fx.rows,
     customers: customers.rows,

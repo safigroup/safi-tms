@@ -4,160 +4,22 @@ import { bootstrapProblem, useBootstrap } from "@/lib/components/Bootstrap";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { num, today, lab } from "@/lib/format";
+import { num, today } from "@/lib/format";
 import { LoadingRows, PageLoading } from "@/lib/components/Loading";
 import { PageBand } from "@/lib/components/PageBand";
-import type { BootstrapPayload, Customer, Route, FxRate, RouteBorderPath, PaymentMilestone, RouteCostTemplateLine } from "@/lib/types";
-import { BILLING_CYCLES, BILLING_LABEL, cycleOf, withAdvance } from "@/lib/billing/periodic";
+import type { FxRate } from "@/lib/types";
+import { DefaultSchedulePanel, RECORDS, RecordDialog, RecordsList, isRecordKind, recordsOf } from "./records";
 import { useCompanyTimeZone } from "@/lib/components/CompanyTimeZone";
 import { Letterhead, docColorVars, useCompany } from "@/lib/components/Company";
 import { BRAND_SWATCHES, COMPANY_MAX, DEFAULT_BRAND_COLOR, HEX_COLOR, LOGO_MAX_CHARS, footerLine, splitLines, type CompanyDetails, type CompanyField } from "@/lib/company";
 import { dayLabel } from "@/lib/reports/periods";
 import { FX_FEED, REFRESH_AFTER_DAYS, agoLabel, andList, fxStatus, runWindow, shortDay } from "@/lib/fx/schedule";
 
-// Mirrors lib/estimates/validateCostTemplate.ts's ESTIMATE_CATEGORIES --
-// duplicated client-side the same way the Cost Docket's own CATS list is
-// duplicated per file rather than shared across the server/client
-// boundary for a small constant array.
-const ESTIMATE_CATS = [
-  "fuel", "border_fees", "customs_duty", "clearing_agent", "tolls",
-  "weighbridge", "permits", "escort", "demurrage", "detention",
-  "repairs", "tyres", "police", "other",
-];
-
-type CostTemplateRow = Pick<RouteCostTemplateLine, "category" | "amount" | "currency" | "basis">;
-
-type FieldType = "text" | "number" | "date" | "bool" | "select" | "fk" | "tags";
-
-type FieldConfig = {
-  k: string;
-  label: string;
-  type: FieldType;
-  req?: boolean;
-  half?: boolean;
-  def?: string | number | boolean | ((timeZone: string) => string);
-  hint?: string;
-  opts?: string[];
-  // What each option shows, when its stored value isn't readable as is.
-  optLabels?: Record<string, string>;
-  from?: "customers" | "routes";
-  lab?: string;
-};
-
-type RowView = { t: string; s?: string; m?: string; r?: string; off?: boolean; tag?: [string, string] };
-
 // Mirrors lib/auth/permissions.ts -- UI convenience only (hides actions a
 // role can't use), the route handlers are the real check.
 const CAN_EDIT_FLEET = ["owner", "admin", "ops"];
 const CAN_EDIT_COMMERCIAL = ["owner", "admin", "finance"];
 const CAN_MANAGE_TEAM = ["owner", "admin"];
-
-// Client-side UI config only -- labels, hints, field types, select options.
-// Deliberately NOT the security boundary (that's lib/admin/entities.ts,
-// server-only); this just drives what the form looks like. `permission`
-// mirrors that file's field of the same name (fleet vs. commercial data).
-const ENT_UI: Record<string, { label: string; permission: "fleet" | "commercial"; fields: FieldConfig[]; row: (r: Record<string, unknown>, data: BootstrapPayload, timeZone: string) => RowView }> = {
-  customers: {
-    label: "Customers",
-    permission: "commercial",
-    fields: [
-      { k: "name", label: "Name", type: "text", req: true },
-      { k: "country", label: "Country", type: "select", opts: ["ZM", "TZ", "CD", "RW", "Other"] },
-      { k: "tpin", label: "Tax ID / TPIN", type: "text" },
-      { k: "contact_name", label: "Contact", type: "text", half: true },
-      { k: "contact_phone", label: "Phone", type: "text", half: true },
-      { k: "contact_email", label: "Email", type: "text" },
-      { k: "payment_terms", label: "Payment terms", type: "text", def: "50% on loading, 50% on delivery. USD only.", hint: "Printed on their invoices." },
-      { k: "payment_days", label: "Days to pay", type: "number", def: 0, hint: "0 means due on presentation." },
-      {
-        k: "billing", label: "Billing", type: "select", opts: BILLING_CYCLES, optLabels: BILLING_LABEL, def: "per_trip",
-        hint: "Monthly or bi-weekly (1st–15th, then 16th–month end): one invoice a period for the trips delivered in it, raised from Billing → By period. With an advance, each trip's advance (the payment-schedule steps that don't need the POD) is still invoiced on its own. Update Payment terms to match.",
-      },
-      { k: "is_active", label: "Active", type: "bool", def: true },
-    ],
-    row: (r) => ({
-      t: String(r.name), s: [r.country, r.tpin].filter(Boolean).join(" · "),
-      m: String(r.contact_email || r.contact_phone || ""), r: r.payment_days ? r.payment_days + "d" : "on presentation", off: !r.is_active,
-      tag: cycleOf(r.billing as string)
-        ? ["violet", withAdvance(r.billing as string)
-          ? `${cycleOf(r.billing as string) === "monthly" ? "monthly" : "bi-weekly"}, advance per trip`
-          : `billed ${cycleOf(r.billing as string) === "monthly" ? "monthly" : "bi-weekly"}`]
-        : undefined,
-    }),
-  },
-  trucks: {
-    label: "Trucks",
-    permission: "fleet",
-    fields: [
-      { k: "fleet_no", label: "Fleet number", type: "text", req: true, half: true },
-      { k: "truck_type", label: "Type", type: "select", opts: ["flatbed", "tanker", "tipper", "other"], def: "flatbed", half: true },
-      { k: "make_model", label: "Make / model", type: "text", def: "SHACMAN X3000", half: true },
-      { k: "horse_reg", label: "Horse registration", type: "text", req: true, half: true },
-      { k: "trailer_reg", label: "Current trailer", type: "text", half: true, hint: "The trailer on this truck now. Each trip records the one it loads with, and starting a load with a different trailer updates this." },
-      { k: "tank_capacity_l", label: "Tank capacity (litres)", type: "number" },
-      { k: "purchase_date", label: "Purchase date", type: "date", hint: "Anchors the breakeven projection on the Reports page." },
-      { k: "is_active", label: "Active", type: "bool", def: true },
-    ],
-    row: (r) => ({
-      t: String(r.fleet_no), s: [r.truck_type !== "flatbed" ? r.truck_type : null, r.make_model].filter(Boolean).join(" · "), m: [r.horse_reg, r.trailer_reg].filter(Boolean).join(" / "),
-      r: r.tank_capacity_l ? r.tank_capacity_l + " L" : "", off: !r.is_active,
-    }),
-  },
-  drivers: {
-    label: "Drivers",
-    permission: "fleet",
-    fields: [
-      { k: "full_name", label: "Full name", type: "text", req: true },
-      { k: "phone", label: "Phone", type: "text", half: true },
-      { k: "nationality", label: "Nationality", type: "select", opts: ["TZ", "ZM", "CD", "RW", "Other"], half: true },
-      { k: "licence_no", label: "Licence number", type: "text", half: true },
-      { k: "passport_no", label: "Passport number", type: "text", half: true },
-      { k: "is_active", label: "Active", type: "bool", def: true },
-    ],
-    row: (r) => ({
-      t: String(r.full_name), s: String(r.phone || ""),
-      m: [r.licence_no && "Lic " + r.licence_no, r.passport_no && "PP " + r.passport_no].filter(Boolean).join(" · "),
-      r: String(r.nationality || ""), off: !r.is_active,
-    }),
-  },
-  routes: {
-    label: "Routes",
-    permission: "fleet",
-    fields: [
-      { k: "name", label: "Route name", type: "text", req: true },
-      { k: "origin", label: "Origin", type: "text", req: true, half: true },
-      { k: "destination", label: "Destination", type: "text", req: true, half: true },
-      { k: "distance_km", label: "Distance (km)", type: "number", half: true },
-      { k: "target_days", label: "Target days", type: "number", half: true, hint: "Trips past this show as late." },
-      { k: "borders", label: "Borders", type: "tags", hint: "Comma separated, in crossing order." },
-    ],
-    row: (r) => ({
-      t: String(r.name), s: ((r.borders as string[]) || []).join(" → ") || "no borders listed", m: `${r.origin} → ${r.destination}`,
-      r: [r.distance_km && r.distance_km + " km", r.target_days && r.target_days + "d"].filter(Boolean).join(" · "),
-    }),
-  },
-  rate_cards: {
-    label: "Rate cards",
-    permission: "commercial",
-    fields: [
-      { k: "customer_id", label: "Customer", type: "fk", from: "customers", lab: "name", req: true },
-      { k: "route_id", label: "Route", type: "fk", from: "routes", lab: "name", req: true },
-      { k: "commodity", label: "Commodity", type: "text" },
-      { k: "rate_amount", label: "Rate", type: "number", req: true, half: true },
-      { k: "rate_currency", label: "Currency", type: "select", opts: ["USD"], def: "USD", half: true },
-      { k: "rate_basis", label: "Basis", type: "select", opts: ["per_trip", "per_tonne", "per_cbm"], def: "per_trip", half: true },
-      { k: "valid_from", label: "Valid from", type: "date", def: today, half: true },
-      { k: "valid_to", label: "Valid to", type: "date", hint: "Blank while it's current." },
-    ],
-    row: (r, data, timeZone) => ({
-      t: data.customers.find((c) => c.id === r.customer_id)?.name || "—",
-      s: data.routes.find((x) => x.id === r.route_id)?.name || "—",
-      m: [r.commodity, (r.rate_basis as string)?.replace("_", " ")].filter(Boolean).join(" · "),
-      r: `${r.rate_currency} ${num(r.rate_amount as number)}`,
-      tag: r.valid_to && (r.valid_to as string) < today(timeZone) ? ["grey", "expired"] : ["good", "current"],
-    }),
-  },
-};
 
 const VIEWS = ["fx", "company", "team", "customers", "trucks", "drivers", "routes", "rate_cards", "payment_schedule", "api_keys"] as const;
 type ViewKey = (typeof VIEWS)[number];
@@ -231,13 +93,9 @@ export default function AdminPage() {
 
   if (!data) return <PageLoading kicker="Admin" figs={0} body="split" />;
 
-  const masters: Record<string, unknown[]> = {
-    customers: data.customers, trucks: data.trucks, drivers: data.drivers, routes: data.routes, rate_cards: data.rateCards,
-  };
-
   const canEditView = (v: ViewKey): boolean => {
     if (v === "team" || v === "api_keys" || v === "company") return false;
-    const permission = v === "fx" || v === "payment_schedule" ? "commercial" : ENT_UI[v].permission;
+    const permission = isRecordKind(v) ? RECORDS[v].permission : "commercial";
     return (permission === "fleet" ? CAN_EDIT_FLEET : CAN_EDIT_COMMERCIAL).includes(data.role);
   };
   const canManageKeys = CAN_MANAGE_TEAM.includes(data.role);
@@ -266,11 +124,29 @@ export default function AdminPage() {
             ? undefined
             : v === "api_keys"
               ? apiKeys?.length ? apiKeys.filter((k) => !k.revoked_at).length : undefined
-              : v === "fx" ? data.fx.length : v === "team" ? team?.length ?? 0 : masters[v].length,
+              : v === "fx" ? data.fx.length : v === "team" ? team?.length ?? 0 : isRecordKind(v) ? recordsOf(v, data).length : undefined,
         }))}
         tab={view}
         onTab={(v) => { setView(v as ViewKey); setSelected(null); setCreating(false); setCompanyDraft(null); }}
       />
+      {isRecordKind(view) ? (
+        <>
+          <RecordsList key={view} kind={view} data={data} canEdit={canEdit} onOpen={(id) => { setSelected(id); setCreating(false); }} />
+          {selected || creating ? (
+            <RecordDialog
+              key={view + ":" + (selected ?? "new")}
+              kind={view}
+              id={selected}
+              data={data}
+              canEdit={canEdit}
+              onClose={() => { setSelected(null); setCreating(false); }}
+              onSaved={load}
+            />
+          ) : null}
+        </>
+      ) : view === "payment_schedule" ? (
+        <DefaultSchedulePanel data={data} canEdit={canEdit} onSaved={load} />
+      ) : (
       <div className="grid">
         <div className="panel">
           <div className="panel-head">
@@ -291,33 +167,21 @@ export default function AdminPage() {
             ) : (
               <LoadingRows rows={4} />
             )
-          ) : view === "payment_schedule" ? (
-            <div className="empty">Configure how customers without their own schedule are invoiced, on the right.</div>
           ) : view === "api_keys" ? (
             apiKeys ? (
               <ApiKeyList keys={apiKeys} canManage={canManageKeys} onRevoked={loadApiKeys} />
             ) : (
               <LoadingRows rows={3} />
             )
-          ) : (
-            <EntityList
-              entity={view}
-              rows={masters[view]}
-              data={data}
-              selected={selected}
-              onSelect={(id) => { setSelected(id); setCreating(false); }}
-            />
-          )}
+          ) : null}
         </div>
         <div className="panel">
-          <div className="panel-head"><h2>{view === "fx" ? "Add a rate" : view === "company" ? "Details" : view === "team" ? (creating ? "Invite" : "Team member") : view === "payment_schedule" ? "Default schedule" : view === "api_keys" ? "New key" : selected ? "Edit" : creating ? "New" : "Detail"}</h2></div>
+          <div className="panel-head"><h2>{view === "fx" ? "Add a rate" : view === "company" ? "Details" : view === "team" ? (creating ? "Invite" : "Team member") : "New key"}</h2></div>
           <div className="panel-body">
             {view === "fx" ? (
               canEdit ? <FxForm onSaved={ratesChanged} /> : <div className="empty">You have read-only access to exchange rates.</div>
             ) : view === "company" ? (
               <CompanyForm onDraft={setCompanyDraft} onSaved={() => router.refresh()} />
-            ) : view === "payment_schedule" ? (
-              <PaymentScheduleEditor canEdit={canEdit} />
             ) : view === "api_keys" ? (
               canManageKeys ? (
                 creating ? (
@@ -348,22 +212,11 @@ export default function AdminPage() {
               ) : (
                 <div className="empty">Pick a team member.</div>
               )
-            ) : creating || selected ? (
-              <EntityForm
-                key={view + ":" + (selected ?? "new")}
-                entity={view}
-                id={selected}
-                data={data}
-                onSaved={async () => { await load(); setSelected(null); setCreating(false); }}
-                onCancel={() => { setSelected(null); setCreating(false); }}
-                canEdit={canEdit}
-              />
-            ) : (
-              <div className="empty">Pick a record, or add a new one.</div>
-            )}
+            ) : null}
           </div>
         </div>
       </div>
+      )}
     </>
   );
 }
@@ -1025,634 +878,6 @@ function FxList({ fx }: { fx: FxRate[] }) {
         );
       }) : <li className="empty">No rates yet.</li>}
     </ul>
-  );
-}
-
-function EntityList({
-  entity,
-  rows,
-  data,
-  selected,
-  onSelect,
-}: {
-  entity: ViewKey;
-  rows: unknown[];
-  data: BootstrapPayload;
-  selected: string | null;
-  onSelect: (id: string) => void;
-}) {
-  const timeZone = useCompanyTimeZone();
-  const ui = ENT_UI[entity];
-  return (
-    <ul className="list">
-      {rows.length ? rows.map((raw) => {
-        const r = raw as Record<string, unknown> & { id: string };
-        const v = ui.row(r, data, timeZone);
-        return (
-          <li key={r.id} className={"tap" + (selected === r.id ? " sel" : "") + (v.off ? " off" : "")} onClick={() => onSelect(r.id)}>
-            <div>
-              <div className="r-title">{v.t}</div>
-              {v.s ? <div className="r-sub">{v.s}</div> : null}
-              {v.m ? <div className="r-mono">{v.m}</div> : null}
-              {v.off ? <div className="r-tags"><span className="pill grey">inactive</span></div>
-                : v.tag ? <div className="r-tags"><span className={"pill " + v.tag[0]}>{v.tag[1]}</span></div> : null}
-            </div>
-            <div className="r-right"><div className="r-min">{v.r || ""}</div></div>
-          </li>
-        );
-      }) : <li className="empty">No {ui.label.toLowerCase()} yet.</li>}
-    </ul>
-  );
-}
-
-function EntityForm({
-  entity,
-  id,
-  data,
-  onSaved,
-  onCancel,
-  canEdit,
-}: {
-  entity: ViewKey;
-  id: string | null;
-  data: BootstrapPayload;
-  onSaved: () => Promise<void>;
-  onCancel: () => void;
-  canEdit: boolean;
-}) {
-  const timeZone = useCompanyTimeZone();
-  const ui = ENT_UI[entity];
-  const masters: Record<string, unknown[]> = {
-    customers: data.customers, trucks: data.trucks, drivers: data.drivers, routes: data.routes, rate_cards: data.rateCards,
-  };
-  const existing = id ? (masters[entity].find((r) => (r as { id: string }).id === id) as Record<string, unknown> | undefined) : null;
-
-  const [values, setValues] = useState<Record<string, unknown>>(() => {
-    const v: Record<string, unknown> = {};
-    for (const f of ui.fields) {
-      if (existing) v[f.k] = existing[f.k];
-      else v[f.k] = typeof f.def === "function" ? f.def(timeZone) : f.def ?? (f.type === "bool" ? false : "");
-    }
-    return v;
-  });
-  const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-
-  function setField(k: string, v: unknown) {
-    setValues((prev) => ({ ...prev, [k]: v }));
-  }
-
-  async function handleSubmit(e: FormEvent) {
-    e.preventDefault();
-    for (const f of ui.fields) {
-      if (f.req && (values[f.k] === null || values[f.k] === "" || values[f.k] === undefined)) {
-        return setError(`${f.label} is required.`);
-      }
-    }
-    setSaving(true);
-    setError(null);
-    const payload: Record<string, unknown> = {};
-    for (const f of ui.fields) {
-      payload[f.k] = f.type === "tags"
-        ? String(values[f.k] || "").split(",").map((s) => s.trim()).filter(Boolean)
-        : values[f.k];
-    }
-    const res = id
-      ? await fetch(`/api/admin/${entity}/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) })
-      : await fetch(`/api/admin/${entity}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
-    setSaving(false);
-    if (!res.ok) {
-      const body = await res.json().catch(() => ({}));
-      return setError(body.error || res.statusText);
-    }
-    toast.success("Saved");
-    await onSaved();
-  }
-
-  async function toggle() {
-    if (!id || !existing) return;
-    setSaving(true);
-    const nowActive = !existing.is_active;
-    await fetch(`/api/admin/${entity}/${id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ is_active: nowActive }),
-    });
-    setSaving(false);
-    toast.success(nowActive ? "Reactivated" : "Deactivated");
-    await onSaved();
-  }
-
-  const rows: FieldConfig[][] = [];
-  for (let i = 0; i < ui.fields.length; ) {
-    const f = ui.fields[i];
-    if (f.half && ui.fields[i + 1]?.half) { rows.push([f, ui.fields[i + 1]]); i += 2; }
-    else { rows.push([f]); i += 1; }
-  }
-
-  return (
-    <>
-      <form onSubmit={handleSubmit}>
-        {error ? <div className="note bad">{error}</div> : null}
-        {rows.map((group, idx) => (
-          <div key={idx} className={group.length > 1 ? "row" : undefined}>
-            {group.map((f) => (
-              <Field key={f.k} field={f} value={values[f.k]} onChange={(v) => setField(f.k, v)} customers={data.customers} routes={data.routes} disabled={!canEdit} />
-            ))}
-          </div>
-        ))}
-        {canEdit ? (
-          <>
-            <button className="primary" type="submit" disabled={saving}>{saving ? "Saving…" : id ? "Save changes" : "Create"}</button>
-            {id && ui.fields.some((f) => f.k === "is_active") ? (
-              <button className="ghost danger" type="button" disabled={saving} onClick={toggle}>
-                {existing?.is_active ? "Deactivate" : "Reactivate"}
-              </button>
-            ) : null}
-          </>
-        ) : null}
-        <button className="ghost" type="button" onClick={onCancel}>Cancel</button>
-      </form>
-      {entity === "routes" && id ? (
-        <RouteBorderPaths
-          routeId={id}
-          paths={data.routeBorderPaths.filter((p) => p.route_id === id)}
-          canEdit={canEdit}
-          onChanged={onSaved}
-        />
-      ) : null}
-      {entity === "routes" && id ? (
-        <RouteCostTemplate routeId={id} canEdit={canEdit} />
-      ) : null}
-      {entity === "customers" && id ? (
-        <CustomerPaymentSchedule customerId={id} canEdit={canEdit} />
-      ) : null}
-    </>
-  );
-}
-
-function RouteBorderPaths({
-  routeId,
-  paths,
-  canEdit,
-  onChanged,
-}: {
-  routeId: string;
-  paths: RouteBorderPath[];
-  canEdit: boolean;
-  onChanged: () => Promise<void>;
-}) {
-  const [adding, setAdding] = useState(false);
-  const [label, setLabel] = useState("");
-  const [borders, setBorders] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-
-  async function handleAdd(e: FormEvent) {
-    e.preventDefault();
-    setError(null);
-    setSaving(true);
-    const res = await fetch(`/api/admin/routes/${routeId}/paths`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        label: label.trim(),
-        borders: borders.split(",").map((s) => s.trim()).filter(Boolean),
-      }),
-    });
-    setSaving(false);
-    if (!res.ok) {
-      const body = await res.json().catch(() => ({}));
-      return setError(body.error || res.statusText);
-    }
-    toast.success("Alternate path added");
-    setLabel("");
-    setBorders("");
-    setAdding(false);
-    await onChanged();
-  }
-
-  async function handleRemove(pathId: string) {
-    if (!confirm("Remove this alternate path?")) return;
-    const res = await fetch(`/api/admin/routes/${routeId}/paths/${pathId}`, { method: "DELETE" });
-    if (res.ok) {
-      toast.success("Removed");
-      await onChanged();
-    }
-  }
-
-  return (
-    <div className="panel" style={{ marginTop: 16 }}>
-      <div className="panel-head"><h2>Alternate border paths</h2></div>
-      <div className="panel-body">
-        <div className="hint" style={{ marginBottom: 10 }}>
-          The route&apos;s own Borders field above is the default. Add alternates here for trips that cross elsewhere.
-        </div>
-        {paths.length ? (
-          <ul className="list" style={{ marginBottom: canEdit ? 13 : 0 }}>
-            {paths.map((p) => (
-              <li key={p.id}>
-                <div>
-                  <div className="r-title">{p.label}</div>
-                  <div className="r-mono">{p.borders.join(" → ")}</div>
-                </div>
-                {canEdit ? <button className="x" onClick={() => handleRemove(p.id)}>✕</button> : null}
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <div className="d-hint" style={{ marginBottom: canEdit ? 13 : 0 }}>No alternates yet — this route only has its default path.</div>
-        )}
-        {canEdit ? (
-          adding ? (
-            <form onSubmit={handleAdd}>
-              {error ? <div className="note bad">{error}</div> : null}
-              <div className="field">
-                <label htmlFor="pathLabel">Label</label>
-                <input id="pathLabel" type="text" placeholder="e.g. Via Mokambo" value={label} onChange={(e) => setLabel(e.target.value)} />
-              </div>
-              <div className="field">
-                <label htmlFor="pathBorders">Borders</label>
-                <input id="pathBorders" type="text" placeholder="Tunduma/Nakonde, Mokambo" value={borders} onChange={(e) => setBorders(e.target.value)} />
-                <div className="hint">Comma separated, in crossing order.</div>
-              </div>
-              <button className="primary" type="submit" disabled={saving}>{saving ? "Adding…" : "Add path"}</button>
-              <button className="ghost" type="button" onClick={() => setAdding(false)}>Cancel</button>
-            </form>
-          ) : (
-            <button className="act" type="button" onClick={() => setAdding(true)}>+ Add alternate path</button>
-          )
-        ) : null}
-      </div>
-    </div>
-  );
-}
-
-// A route's expected cost breakdown -- the cost-side counterpart to
-// rate_cards, used by the Estimator page. Unlike a payment schedule,
-// there's no org-wide fallback and no "must sum to something" constraint:
-// each line is independent, and a route with none just has no estimate yet.
-function RouteCostTemplate({ routeId, canEdit }: { routeId: string; canEdit: boolean }) {
-  const [lines, setLines] = useState<RouteCostTemplateLine[] | null>(null);
-
-  async function load() {
-    const res = await fetch(`/api/admin/routes/${routeId}/cost-template`);
-    const body = res.ok ? await res.json() : { lines: [] };
-    setLines(body.lines);
-  }
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- fetching this route's cost template when the selected route changes
-    load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentionally re-runs only when routeId changes; load is recreated every render
-  }, [routeId]);
-
-  async function save(rows: CostTemplateRow[]) {
-    const res = await fetch(`/api/admin/routes/${routeId}/cost-template`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ lines: rows }),
-    });
-    if (!res.ok) {
-      const body = await res.json().catch(() => ({}));
-      throw new Error(body.error || res.statusText);
-    }
-    await load();
-  }
-
-  if (!lines) return null;
-  return (
-    <div className="panel" style={{ marginTop: 16 }}>
-      <div className="panel-head"><h2>Cost template</h2></div>
-      <div className="panel-body">
-        <div className="hint" style={{ marginBottom: 13 }}>
-          Expected costs for this route, used by the Estimator page. A route with no lines here just won&apos;t show an estimate yet.
-        </div>
-        <CostTemplateEditor initial={lines} canEdit={canEdit} onSave={save} />
-      </div>
-    </div>
-  );
-}
-
-function CostTemplateEditor({
-  initial,
-  canEdit,
-  onSave,
-}: {
-  initial: CostTemplateRow[];
-  canEdit: boolean;
-  onSave: (rows: CostTemplateRow[]) => Promise<void>;
-}) {
-  const [rows, setRows] = useState(initial);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing local edit state when the parent's fetch resolves or the selected route changes
-    setRows(initial);
-  }, [initial]);
-
-  const valid = rows.every((r) => ESTIMATE_CATS.includes(r.category) && Number(r.amount) > 0);
-
-  function update(i: number, patch: Partial<CostTemplateRow>) {
-    setRows((cur) => cur.map((r, idx) => (idx === i ? { ...r, ...patch } : r)));
-  }
-
-  async function handleSave() {
-    setSaving(true);
-    setError(null);
-    try {
-      await onSave(rows);
-      toast.success("Cost template saved");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Couldn't save");
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <div>
-      {error ? <div className="note bad">{error}</div> : null}
-      {rows.map((r, i) => (
-        <div key={i} style={{ display: "flex", gap: 9, alignItems: "flex-end", marginBottom: 11, flexWrap: "wrap" }}>
-          <div className="field" style={{ marginBottom: 0, flex: 1, minWidth: 150 }}>
-            <label htmlFor={`ctCat${i}`}>Category</label>
-            <select id={`ctCat${i}`} value={r.category} disabled={!canEdit} onChange={(e) => update(i, { category: e.target.value })}>
-              {ESTIMATE_CATS.map((c) => <option key={c} value={c}>{lab(c).replace(/^./, (x) => x.toUpperCase())}</option>)}
-            </select>
-          </div>
-          <div className="field" style={{ marginBottom: 0, width: 110 }}>
-            <label htmlFor={`ctAmt${i}`}>Amount (USD)</label>
-            <input id={`ctAmt${i}`} type="number" step="0.01" min="0" value={r.amount} disabled={!canEdit} onChange={(e) => update(i, { amount: Number(e.target.value) })} />
-          </div>
-          <div className="field" style={{ marginBottom: 0, width: 130 }}>
-            <label htmlFor={`ctBasis${i}`}>Basis</label>
-            <select id={`ctBasis${i}`} value={r.basis} disabled={!canEdit} onChange={(e) => update(i, { basis: e.target.value as RouteCostTemplateLine["basis"] })}>
-              <option value="per_trip">Per trip</option>
-              <option value="per_tonne">Per tonne</option>
-              <option value="per_cbm">Per m³</option>
-              <option value="per_km">Per km</option>
-            </select>
-          </div>
-          {canEdit ? <button className="x" type="button" onClick={() => setRows((cur) => cur.filter((_, idx) => idx !== i))}>✕</button> : null}
-        </div>
-      ))}
-      {canEdit ? (
-        <>
-          <button
-            className="ghost"
-            type="button"
-            style={{ width: "auto", marginTop: 0 }}
-            onClick={() => setRows((cur) => [...cur, { category: ESTIMATE_CATS[0], amount: 0, currency: "USD", basis: "per_trip" }])}
-          >
-            + Add cost line
-          </button>
-          <div style={{ marginTop: 11 }}>
-            <button className="primary" type="button" disabled={saving || !valid} onClick={handleSave}>
-              {saving ? "Saving…" : "Save cost template"}
-            </button>
-          </div>
-        </>
-      ) : null}
-    </div>
-  );
-}
-
-// Shared row-editor for a payment schedule: an ordered list of named,
-// percentage milestones. Used both for the organization's default (which
-// can never be empty -- allowEmpty false) and a customer's own override
-// (empty means "stop overriding, fall back to the default" -- allowEmpty
-// true). The whole list is replaced atomically on save, not edited
-// incrementally, since percentages only make sense validated as a set.
-function MilestoneEditor({
-  initial,
-  allowEmpty,
-  canEdit,
-  onSave,
-}: {
-  initial: PaymentMilestone[];
-  allowEmpty: boolean;
-  canEdit: boolean;
-  onSave: (rows: PaymentMilestone[]) => Promise<void>;
-}) {
-  const [rows, setRows] = useState<PaymentMilestone[]>(initial);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    // A row saved before amounts existed has none -- fall back to its
-    // existing pct as a starting amount, which reproduces the exact same
-    // percentages if saved unchanged (sum of pct is already 100).
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing local edit state when the parent's fetch resolves or the selected customer changes
-    setRows(initial.map((r) => ({ ...r, amount: r.amount ?? r.pct })));
-  }, [initial]);
-
-  const total = rows.reduce((s, r) => s + (Number(r.amount) || 0), 0);
-  const rowsValid = rows.every((r) => r.label.trim() && Number(r.amount) > 0);
-  const valid = rows.length === 0 ? allowEmpty : total > 0 && rowsValid;
-
-  function update(i: number, patch: Partial<PaymentMilestone>) {
-    setRows((cur) => cur.map((r, idx) => (idx === i ? { ...r, ...patch } : r)));
-  }
-
-  async function handleSave() {
-    setSaving(true);
-    setError(null);
-    try {
-      await onSave(rows);
-      toast.success("Payment schedule saved");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Couldn't save");
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <div>
-      {error ? <div className="note bad">{error}</div> : null}
-      {rows.map((r, i) => (
-        <div key={i} style={{ display: "flex", gap: 9, alignItems: "flex-end", marginBottom: 11 }}>
-          <div className="field" style={{ marginBottom: 0, flex: 1 }}>
-            <label htmlFor={`msLabel${i}`}>Label</label>
-            <input id={`msLabel${i}`} type="text" placeholder="e.g. On loading" value={r.label} disabled={!canEdit} onChange={(e) => update(i, { label: e.target.value })} />
-          </div>
-          <div className="field" style={{ marginBottom: 0, width: 110 }}>
-            <label htmlFor={`msAmt${i}`}>Amount (USD)</label>
-            <input id={`msAmt${i}`} type="number" step="0.01" min="0" value={r.amount ?? ""} disabled={!canEdit} onChange={(e) => update(i, { amount: e.target.value === "" ? null : Number(e.target.value) })} />
-          </div>
-          <div className="hint" style={{ marginBottom: 10, width: 56, textAlign: "right" }}>
-            {total > 0 && r.amount ? `${((Number(r.amount) / total) * 100).toFixed(2)}%` : ""}
-          </div>
-          <div className="check" style={{ marginBottom: 10 }}>
-            <input type="checkbox" id={`msPod${i}`} checked={r.requires_pod} disabled={!canEdit} onChange={(e) => update(i, { requires_pod: e.target.checked })} />
-            <label htmlFor={`msPod${i}`}>Needs POD</label>
-          </div>
-          {canEdit ? <button className="x" type="button" onClick={() => setRows((cur) => cur.filter((_, idx) => idx !== i))}>✕</button> : null}
-        </div>
-      ))}
-      {canEdit ? (
-        <>
-          <button className="ghost" type="button" style={{ width: "auto", marginTop: 0 }} onClick={() => setRows((cur) => [...cur, { label: "", amount: null, pct: 0, requires_pod: false }])}>
-            + Add milestone
-          </button>
-          <div className="hint" style={{ margin: "11px 0" }}>
-            {rows.length === 0
-              ? (allowEmpty ? "No rows — using the organization's default schedule." : "At least one milestone is required.")
-              : `Total: $${total.toFixed(2)}. A trip whose freight is $${total.toFixed(2)} is invoiced exactly these amounts; any other trip is invoiced the same shares of its own freight.`}
-          </div>
-          <button className="primary" type="button" disabled={saving || !valid} onClick={handleSave}>
-            {saving ? "Saving…" : "Save schedule"}
-          </button>
-        </>
-      ) : null}
-    </div>
-  );
-}
-
-function PaymentScheduleEditor({ canEdit }: { canEdit: boolean }) {
-  const [milestones, setMilestones] = useState<PaymentMilestone[] | null>(null);
-
-  async function load() {
-    const res = await fetch("/api/admin/payment-schedule");
-    const body = res.ok ? await res.json() : { milestones: [] };
-    setMilestones(body.milestones);
-  }
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- standard fetch-on-mount
-    load();
-  }, []);
-
-  async function save(rows: PaymentMilestone[]) {
-    const res = await fetch("/api/admin/payment-schedule", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ milestones: rows }),
-    });
-    if (!res.ok) {
-      const body = await res.json().catch(() => ({}));
-      throw new Error(body.error || res.statusText);
-    }
-    await load();
-  }
-
-  if (!milestones) return <LoadingRows rows={3} />;
-  return (
-    <div>
-      <div className="hint" style={{ marginBottom: 13 }}>
-        How customers without their own custom schedule are invoiced — any number of named milestones, not just loading/delivery. Type each one&apos;s typical dollar amount; the percentage of the total is calculated automatically.
-      </div>
-      <MilestoneEditor initial={milestones} allowEmpty={false} canEdit={canEdit} onSave={save} />
-    </div>
-  );
-}
-
-function CustomerPaymentSchedule({ customerId, canEdit }: { customerId: string; canEdit: boolean }) {
-  const [milestones, setMilestones] = useState<PaymentMilestone[] | null>(null);
-
-  async function load() {
-    const res = await fetch(`/api/admin/customers/${customerId}/payment-schedule`);
-    const body = res.ok ? await res.json() : { milestones: [] };
-    setMilestones(body.milestones);
-  }
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- fetching this customer's schedule override when the selected customer changes
-    load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentionally re-runs only when customerId changes; load is recreated every render
-  }, [customerId]);
-
-  async function save(rows: PaymentMilestone[]) {
-    const res = await fetch(`/api/admin/customers/${customerId}/payment-schedule`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ milestones: rows }),
-    });
-    if (!res.ok) {
-      const body = await res.json().catch(() => ({}));
-      throw new Error(body.error || res.statusText);
-    }
-    await load();
-  }
-
-  if (!milestones) return null;
-  return (
-    <div className="panel" style={{ marginTop: 16 }}>
-      <div className="panel-head"><h2>Payment schedule</h2></div>
-      <div className="panel-body">
-        <div className="hint" style={{ marginBottom: 13 }}>
-          {milestones.length
-            ? "This customer has a custom schedule, overriding the organization's default."
-            : "Using the organization's default schedule — add rows below to override it just for this customer."}
-        </div>
-        <MilestoneEditor initial={milestones} allowEmpty canEdit={canEdit} onSave={save} />
-      </div>
-    </div>
-  );
-}
-
-function Field({
-  field,
-  value,
-  onChange,
-  customers,
-  routes,
-  disabled,
-}: {
-  field: FieldConfig;
-  value: unknown;
-  onChange: (v: unknown) => void;
-  customers: Customer[];
-  routes: Route[];
-  disabled: boolean;
-}) {
-  const id = "af_" + field.k;
-
-  let control: React.ReactNode;
-  if (field.type === "bool") {
-    return (
-      <div className="check">
-        <input type="checkbox" id={id} checked={Boolean(value)} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
-        <label htmlFor={id}>{field.label}</label>
-      </div>
-    );
-  } else if (field.type === "select") {
-    control = (
-      <select id={id} value={String(value ?? "")} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
-        {field.opts!.map((o) => <option key={o} value={o}>{field.optLabels?.[o] ?? o}</option>)}
-      </select>
-    );
-  } else if (field.type === "fk") {
-    const src = (field.from === "customers" ? customers : routes).filter((r) => r.is_active !== false);
-    control = (
-      <select id={id} value={String(value ?? "")} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
-        <option value="">—</option>
-        {src.map((o) => <option key={o.id} value={o.id}>{(o as unknown as Record<string, string>)[field.lab!]}</option>)}
-      </select>
-    );
-  } else if (field.type === "tags") {
-    control = <input id={id} type="text" value={Array.isArray(value) ? value.join(", ") : String(value ?? "")} disabled={disabled} onChange={(e) => onChange(e.target.value)} />;
-  } else {
-    control = (
-      <input
-        id={id}
-        type={field.type === "number" ? "number" : field.type === "date" ? "date" : "text"}
-        step={field.type === "number" ? "any" : undefined}
-        value={String(value ?? "")}
-        disabled={disabled}
-        onChange={(e) => onChange(field.type === "number" ? (e.target.value === "" ? null : Number(e.target.value)) : e.target.value)}
-      />
-    );
-  }
-
-  return (
-    <div className="field">
-      <label htmlFor={id}>{field.label}{field.req ? " *" : ""}</label>
-      {control}
-      {field.hint ? <div className="hint">{field.hint}</div> : null}
-    </div>
   );
 }
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { bootstrapProblem, useBootstrap } from "@/lib/components/Bootstrap";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { num, today, lab } from "@/lib/format";
@@ -10,8 +10,8 @@ import { PageBand } from "@/lib/components/PageBand";
 import type { BootstrapPayload, Customer, Route, FxRate, RouteBorderPath, PaymentMilestone, RouteCostTemplateLine } from "@/lib/types";
 import { BILLING_CYCLES, BILLING_LABEL, cycleOf, withAdvance } from "@/lib/billing/periodic";
 import { useCompanyTimeZone } from "@/lib/components/CompanyTimeZone";
-import { Letterhead, useCompany } from "@/lib/components/Company";
-import { COMPANY_MAX, splitLines, type CompanyDetails, type CompanyField } from "@/lib/company";
+import { Letterhead, docColorVars, useCompany } from "@/lib/components/Company";
+import { BRAND_SWATCHES, COMPANY_MAX, DEFAULT_BRAND_COLOR, HEX_COLOR, LOGO_MAX_CHARS, footerLine, splitLines, type CompanyDetails, type CompanyField } from "@/lib/company";
 import { dayLabel } from "@/lib/reports/periods";
 import { FX_FEED, REFRESH_AFTER_DAYS, agoLabel, andList, fxStatus, runWindow, shortDay } from "@/lib/fx/schedule";
 
@@ -647,9 +647,10 @@ function TeamDetail({ member, canReset }: { member: TeamMember; canReset: boolea
   );
 }
 
-// Admin -> Company: the top of a printed invoice as it will come out --
-// the details being typed, else the saved ones -- on white "paper" in
-// either theme, using the print sheet's own header styles.
+// Admin -> Company: a printed invoice as it will come out -- the details
+// and branding being edited, else the saved ones -- on white "paper" in
+// either theme, using the print sheet's own styles (globals.css). The page
+// footer, which prints in the page's margin, shows as a line at the bottom.
 function CompanyPreview({ draft }: { draft: CompanyDetails | null }) {
   const saved = useCompany();
   const issued = dayLabel(today(useCompanyTimeZone()));
@@ -657,22 +658,41 @@ function CompanyPreview({ draft }: { draft: CompanyDetails | null }) {
   const bank = splitLines(c.bank_details);
   return (
     <div className="panel-body">
-      <div className="lh-preview" aria-label="How the letterhead prints">
+      <div className="lh-preview" style={docColorVars(c.brand_color)} aria-label="How a printed invoice looks">
         <div className="ih">
           <Letterhead company={c} />
           <div className="im">
             <div className="big">Invoice</div>
-            Sample<br />Issued {issued}
+            INV-0001<br />Issued {issued}
           </div>
+        </div>
+        <div className="parties">
+          <div>
+            <h4>Invoice to</h4>
+            <div style={{ fontSize: 13.5, fontWeight: 600 }}>Your customer</div>
+            <div style={{ fontSize: 11.5, color: "#4A5260" }}>Lubumbashi, DR Congo</div>
+          </div>
+          <div style={{ textAlign: "right" }}>
+            <h4>Stage</h4>
+            <div style={{ fontSize: 12.5 }}>On delivery</div>
+          </div>
+        </div>
+        <table>
+          <thead><tr><th>Description</th><th className="num">Amount</th></tr></thead>
+          <tbody><tr><td>Freight, Dar es Salaam → Lubumbashi, 1 × 40 ft</td><td className="num">USD 4,200.00</td></tr></tbody>
+        </table>
+        <div className="totals">
+          <div className="due"><span>Amount due</span><span>USD 4,200.00</span></div>
         </div>
         <div className="terms">
           <b>Remit to</b>
           <br />
           {bank.length ? bank.map((line, i) => <span key={i}>{line}<br /></span>) : <span className="lh-missing">No bank details yet: invoices print without this part.</span>}
         </div>
+        <div className="doc-foot"><span>{footerLine(c)}</span><span>1 / 1</span></div>
       </div>
       <div className="hint" style={{ marginTop: 12 }}>
-        The same details head every invoice, truck report, trip ledger, cashbook statement and estimate. Bank details print on invoices only.
+        Every invoice, cashbook statement, trip ledger, estimate and truck report wears the same logo, colour and footer. Bank details print on invoices only. The footer line prints at the foot of every page in Chrome and Edge.
       </div>
     </div>
   );
@@ -694,7 +714,48 @@ const COMPANY_UI: (CompanyFieldUi | [CompanyFieldUi, CompanyFieldUi])[] = [
     placeholder: "Bank name\nAccount name\nUSD account number\nSWIFT",
     hint: "Printed under “Remit to” on invoices, line by line. Left empty, invoices print without it.",
   },
+  {
+    k: "document_footer", label: "Footer line",
+    placeholder: "Registered office, or a short thank-you",
+    hint: "At the foot of every printed page. Left empty, it's the company name with its registration and tax numbers.",
+  },
 ];
+
+// A logo as it's stored: scaled down to at most 640 × 200 (sharp on paper,
+// small to keep), as a PNG -- or WebP, then JPEG, if that's too large. An
+// SVG is drawn into a PNG at that size.
+async function scaleLogo(file: File): Promise<string> {
+  if (!/^image\/(png|jpeg|webp|svg\+xml)$/.test(file.type)) throw new Error("Pick a PNG, JPEG, WebP or SVG image.");
+  if (file.size > 10 * 1024 * 1024) throw new Error("That image is over 10 MB. Pick a smaller one.");
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const w0 = img.naturalWidth || 640;
+    const h0 = img.naturalHeight || 200;
+    const scale = file.type === "image/svg+xml" ? Math.min(640 / w0, 200 / h0) : Math.min(1, 640 / w0, 200 / h0);
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(w0 * scale));
+    canvas.height = Math.max(1, Math.round(h0 * scale));
+    const g = canvas.getContext("2d");
+    if (!g) throw new Error("This browser can't prepare the image.");
+    const opaque = file.type === "image/jpeg";
+    if (opaque) {
+      g.fillStyle = "#fff";
+      g.fillRect(0, 0, canvas.width, canvas.height);
+    }
+    g.drawImage(img, 0, 0, canvas.width, canvas.height);
+    const tries: [string, number?][] = opaque ? [["image/jpeg", 0.9], ["image/jpeg", 0.75]] : [["image/png"], ["image/webp", 0.9]];
+    for (const [type, quality] of tries) {
+      const out = canvas.toDataURL(type, quality);
+      if (out.startsWith(`data:${type};`) && out.length <= LOGO_MAX_CHARS) return out;
+    }
+    throw new Error("That logo is too detailed to keep. Try a simpler image, or a PNG with fewer colours.");
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
 
 function CompanyForm({ onDraft, onSaved }: { onDraft: (c: CompanyDetails) => void; onSaved: () => void }) {
   const saved = useCompany();
@@ -706,13 +767,18 @@ function CompanyForm({ onDraft, onSaved }: { onDraft: (c: CompanyDetails) => voi
     contact_phone: saved.contact_phone ?? "",
     contact_email: saved.contact_email ?? "",
     bank_details: saved.bank_details ?? "",
+    document_footer: saved.document_footer ?? "",
   });
+  const [logo, setLogo] = useState<string | null>(saved.logo);
+  const [color, setColor] = useState<string | null>(saved.brand_color);
+  const [hexText, setHexText] = useState(saved.brand_color ?? "");
+  const [logoBusy, setLogoBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const logoInput = useRef<HTMLInputElement>(null);
+  const shown = color ?? DEFAULT_BRAND_COLOR;
 
-  function change(k: CompanyField, value: string) {
-    const next = { ...v, [k]: value };
-    setV(next);
+  function draft(next: Record<CompanyField, string>, nextLogo: string | null, nextColor: string | null) {
     onDraft({
       name: next.legal_name.trim() || saved.name,
       registration_no: next.registration_no,
@@ -721,7 +787,38 @@ function CompanyForm({ onDraft, onSaved }: { onDraft: (c: CompanyDetails) => voi
       contact_phone: next.contact_phone,
       contact_email: next.contact_email,
       bank_details: next.bank_details,
+      document_footer: next.document_footer,
+      logo: nextLogo,
+      brand_color: nextColor,
     });
+  }
+
+  function change(k: CompanyField, value: string) {
+    const next = { ...v, [k]: value };
+    setV(next);
+    draft(next, logo, color);
+  }
+
+  function pickColor(hex: string | null) {
+    const value = hex ? hex.toUpperCase() : null;
+    setColor(value);
+    setHexText(value ?? "");
+    draft(v, logo, value);
+  }
+
+  async function pickLogo(file: File | undefined) {
+    if (!file) return;
+    setLogoBusy(true);
+    setError(null);
+    try {
+      const url = await scaleLogo(file);
+      setLogo(url);
+      draft(v, url, color);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't read that image.");
+    } finally {
+      setLogoBusy(false);
+    }
   }
 
   async function handleSubmit(e: FormEvent) {
@@ -731,7 +828,7 @@ function CompanyForm({ onDraft, onSaved }: { onDraft: (c: CompanyDetails) => voi
     const res = await fetch("/api/admin/company", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(v),
+      body: JSON.stringify({ ...v, logo, brand_color: color }),
     }).catch(() => null);
     setSaving(false);
     if (!res || !res.ok) {
@@ -757,8 +854,54 @@ function CompanyForm({ onDraft, onSaved }: { onDraft: (c: CompanyDetails) => voi
   return (
     <form onSubmit={handleSubmit}>
       {error ? <div className="note bad">{error}</div> : null}
+      <div className="field">
+        <label htmlFor="co-logo-pick">Logo</label>
+        <div className="brand-logo">
+          <div className="brand-logo-box">
+            {/* eslint-disable-next-line @next/next/no-img-element -- a data URL being previewed */}
+            {logo ? <img src={logo} alt="Company logo" /> : <span>No logo</span>}
+          </div>
+          <button id="co-logo-pick" className="act" type="button" disabled={logoBusy} onClick={() => logoInput.current?.click()}>{logoBusy ? "Preparing…" : logo ? "Replace" : "Upload"}</button>
+          <input ref={logoInput} type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden onChange={(e) => { pickLogo(e.target.files?.[0]); e.target.value = ""; }} />
+          {logo ? <button className="act" type="button" onClick={() => { setLogo(null); draft(v, null, color); }}>Remove</button> : null}
+        </div>
+        <div className="hint">PNG, JPEG, WebP or SVG. A wide logo on a transparent or white background prints best; it&apos;s scaled down for you.</div>
+      </div>
+      <div className="field">
+        <label htmlFor="co-color">Colour</label>
+        <div className="brand-swatches">
+          {BRAND_SWATCHES.map((sw) => (
+            <button
+              key={sw.hex}
+              type="button"
+              className={"sw" + (shown === sw.hex ? " on" : "")}
+              style={{ background: sw.hex }}
+              title={sw.name}
+              aria-label={sw.name}
+              aria-pressed={shown === sw.hex}
+              onClick={() => pickColor(sw.hex === DEFAULT_BRAND_COLOR ? null : sw.hex)}
+            />
+          ))}
+          <input id="co-color" type="color" value={shown.toLowerCase()} aria-label="Any colour" onChange={(e) => pickColor(e.target.value)} />
+          <input
+            className="brand-hex"
+            type="text"
+            maxLength={7}
+            placeholder={DEFAULT_BRAND_COLOR}
+            aria-label="Colour as #RRGGBB"
+            value={hexText}
+            onChange={(e) => {
+              const t = e.target.value.trim();
+              setHexText(t);
+              if (!t) pickColor(null);
+              else if (HEX_COLOR.test(t)) { setColor(t.toUpperCase()); draft(v, logo, t.toUpperCase()); }
+            }}
+          />
+        </div>
+        <div className="hint">For the document title, headings, rules and the amount-due band. A pale colour is darkened for text, so it stays readable.</div>
+      </div>
       {COMPANY_UI.map((f, i) => (Array.isArray(f) ? <div className="row" key={i}>{f.map(field)}</div> : field(f)))}
-      <button className="primary" type="submit" disabled={saving}>{saving ? "Saving…" : "Save details"}</button>
+      <button className="primary" type="submit" disabled={saving || logoBusy}>{saving ? "Saving…" : "Save details"}</button>
     </form>
   );
 }

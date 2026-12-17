@@ -3400,7 +3400,11 @@ table.sum-table tr.sum-total td {
      exactly that reason, but anything that doesn't (e.g. .co h1, table
      cells) would otherwise inherit body's var(--ink) -- light gray in
      dark mode, effectively invisible on the forced-white print page. */
-  color: #141E19
+  color: #141E19;
+  /* the company's colour fills (table headings, the amount-due band) print
+     rather than being dropped as "background graphics" */
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact
 }
 
 @media print {
@@ -3432,93 +3436,123 @@ table.sum-table tr.sum-total td {
   }
 }
 
-#sheet .ih,
-.lh-preview .ih {
+/* A printed document, in the company's colours. The colours come from
+   CSS variables CompanyProvider sets from the company's brand colour
+   (lib/company.ts docPalette): --doc-accent for rules and fills, --doc-ink
+   for text in that colour (always dark enough to read on white), --doc-on
+   for text on a fill, --doc-soft and --doc-rule for tints. Admin -> Company's
+   preview shares every rule here, so what it shows is what prints. */
+:is(#sheet, .lh-preview) {
+  font-family: var(--sans);
+  font-variant-numeric: tabular-nums
+}
+
+:is(#sheet, .lh-preview) .ih {
   display: flex;
   justify-content: space-between;
-  gap: 24px;
-  border-bottom: 2px solid #141E19;
-  padding-bottom: 12px
+  align-items: flex-start;
+  gap: 28px;
+  border-top: 4px solid var(--doc-accent, #1E3A5F);
+  border-bottom: 1px solid var(--doc-rule, #C7CED8);
+  padding: 16px 0 14px
 }
 
-#sheet .co h1,
-.lh-preview .co h1 {
-  font-family: var(--cond);
-  font-size: 22px;
-  letter-spacing: .05em;
-  text-transform: uppercase;
-  font-weight: 700
+:is(#sheet, .lh-preview) .co-logo {
+  display: block;
+  max-width: 230px;
+  max-height: 60px;
+  object-fit: contain;
+  object-position: left center;
+  margin-bottom: 10px
 }
 
-#sheet .co p,
-.lh-preview .co p {
-  font-size: 11.5px;
-  color: #333;
-  line-height: 1.6
+:is(#sheet, .lh-preview) .co h1 {
+  font-family: var(--sans);
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: .01em;
+  color: var(--doc-ink, #1E3A5F);
+  margin: 0 0 4px
 }
 
-#sheet .im,
-.lh-preview .im {
+:is(#sheet, .lh-preview) .co p {
+  font-size: 11px;
+  color: #4A5260;
+  line-height: 1.55;
+  margin: 0
+}
+
+:is(#sheet, .lh-preview) .im {
   text-align: right;
-  font-family: var(--mono);
-  font-size: 11.5px
+  font-size: 11.5px;
+  color: #4A5260;
+  line-height: 1.65;
+  white-space: nowrap
 }
 
-#sheet .im .big,
-.lh-preview .im .big {
+:is(#sheet, .lh-preview) .im .big {
   font-family: var(--cond);
-  font-size: 20px;
-  letter-spacing: .14em;
-  text-transform: uppercase;
-  margin-bottom: 6px
-}
-
-#sheet .parties {
-  display: flex;
-  justify-content: space-between;
-  gap: 24px;
-  margin: 20px 0
-}
-
-#sheet .parties h4 {
-  font-family: var(--mono);
-  font-size: 10px;
-  font-weight: 600;
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.1;
   letter-spacing: .12em;
   text-transform: uppercase;
-  color: #555;
-  margin-bottom: 4px
+  color: var(--doc-ink, #1E3A5F);
+  margin-bottom: 8px
 }
 
-#sheet table {
+:is(#sheet, .lh-preview) .parties {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+  margin: 18px 0 20px
+}
+
+:is(#sheet, .lh-preview) .parties > div:first-child {
+  border-left: 3px solid var(--doc-accent, #1E3A5F);
+  padding: 1px 0 1px 12px
+}
+
+:is(#sheet, .lh-preview) .parties h4 {
+  font-family: var(--sans);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: var(--doc-ink, #1E3A5F);
+  margin: 0 0 4px
+}
+
+:is(#sheet, .lh-preview) table {
   width: 100%;
   border-collapse: collapse;
   margin-top: 8px
 }
 
-#sheet th {
-  font-family: var(--mono);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: .1em;
+:is(#sheet, .lh-preview) th {
+  font-family: var(--sans);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: .08em;
   text-transform: uppercase;
   text-align: left;
-  border-bottom: 1px solid #141E19;
-  padding: 8px 6px;
-  color: #333
+  background: var(--doc-soft, #E9EDF2);
+  color: var(--doc-ink, #1E3A5F);
+  border-bottom: 1.5px solid var(--doc-accent, #1E3A5F);
+  padding: 8px 8px
 }
 
-#sheet td {
-  padding: 9px 6px;
-  border-bottom: 1px solid #ddd;
-  font-size: 13px
+:is(#sheet, .lh-preview) td {
+  padding: 8px 8px;
+  border-bottom: 1px solid #E4E7EC;
+  font-size: 12.5px;
+  vertical-align: top
 }
 
-#sheet td.num,
-#sheet th.num {
+:is(#sheet, .lh-preview) :is(td, th).num {
   text-align: right;
-  font-family: var(--mono);
-  font-variant-numeric: tabular-nums
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap
 }
 
 /* A monthly invoice: a line per trip, its details under the first line. */
@@ -3539,65 +3573,68 @@ table.sum-table tr.sum-total td {
 }
 
 #sheet .sec-title {
-  font-family: var(--mono);
+  font-family: var(--sans);
   font-size: 10px;
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: .12em;
   text-transform: uppercase;
-  color: #555;
-  margin-top: 28px;
-  padding-top: 12px;
-  border-top: 1px solid #ddd
+  color: var(--doc-ink, #1E3A5F);
+  margin-top: 26px;
+  padding-top: 10px;
+  border-top: 1px solid var(--doc-rule, #C7CED8)
 }
 
-#sheet .totals {
+:is(#sheet, .lh-preview) .totals {
   margin-left: auto;
   /* at least the old width; wider when a label and its amount need it
      ("Left from the funds  USD 276.06"), so neither wraps */
   width: max-content;
-  min-width: 265px;
+  min-width: 280px;
   max-width: 100%;
   margin-top: 14px
 }
 
-#sheet .totals div {
+:is(#sheet, .lh-preview) .totals div {
   display: flex;
   justify-content: space-between;
-  gap: 18px;
-  padding: 5px 6px;
-  font-size: 13px
+  gap: 24px;
+  padding: 5px 10px;
+  font-size: 12.5px
 }
 
-#sheet .totals div span {
+:is(#sheet, .lh-preview) .totals div span {
   white-space: nowrap
 }
 
-#sheet .totals .due {
-  border-top: 2px solid #141E19;
-  font-weight: 600;
-  font-size: 16px;
-  font-family: var(--mono);
-  padding-top: 8px
+:is(#sheet, .lh-preview) .totals .due {
+  margin: 6px 0;
+  background: var(--doc-accent, #1E3A5F);
+  color: var(--doc-on, #fff);
+  border-radius: 4px;
+  font-weight: 700;
+  font-size: 14.5px;
+  padding: 9px 10px
 }
 
-#sheet .terms,
-.lh-preview .terms {
-  margin-top: 26px;
-  border-top: 1px solid #ddd;
-  padding-top: 12px;
+:is(#sheet, .lh-preview) .terms {
+  margin-top: 24px;
+  background: #F5F6F8;
+  border-left: 3px solid var(--doc-accent, #1E3A5F);
+  border-radius: 0 4px 4px 0;
+  padding: 12px 14px;
   font-size: 11px;
   color: #333;
-  line-height: 1.6
+  line-height: 1.6;
+  break-inside: avoid
 }
 
-#sheet .terms b,
-.lh-preview .terms b {
-  font-family: var(--mono);
-  font-size: 10px;
-  font-weight: 600;
+:is(#sheet, .lh-preview) .terms b {
+  font-family: var(--sans);
+  font-size: 9.5px;
+  font-weight: 700;
   letter-spacing: .1em;
   text-transform: uppercase;
-  color: #141E19
+  color: var(--doc-ink, #1E3A5F)
 }
 
 /* The printed truck report (app/(app)/reports/print-sheet.tsx): a first
@@ -3681,8 +3718,8 @@ table.sum-table tr.sum-total td {
 
 #sheet .ih.slim {
   align-items: baseline;
-  border-bottom-width: 1px;
-  padding-bottom: 6px;
+  border-top: none;
+  padding: 0 0 6px;
   margin-bottom: 4px
 }
 
@@ -3690,7 +3727,8 @@ table.sum-table tr.sum-total td {
   font-family: var(--cond);
   font-size: 12px;
   letter-spacing: .08em;
-  text-transform: uppercase
+  text-transform: uppercase;
+  color: var(--doc-ink, #1E3A5F)
 }
 
 #sheet .ih.slim .im {
@@ -3722,12 +3760,12 @@ table.sum-table tr.sum-total td {
 #sheet .rp-truck .k,
 #sheet .rp-figs .k,
 #sheet .rp-unit-figs .k {
-  font-family: var(--mono);
+  font-family: var(--sans);
   font-size: 8.5px;
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: .1em;
   text-transform: uppercase;
-  color: #555
+  color: #5B6472
 }
 
 #sheet .rp-truck .v {
@@ -3741,7 +3779,7 @@ table.sum-table tr.sum-total td {
   grid-template-columns: repeat(4, 1fr);
   gap: 14px;
   padding: 12px 0 11px;
-  border-bottom: 2px solid #141E19
+  border-bottom: 2px solid var(--doc-accent, #1E3A5F)
 }
 
 #sheet .rp-figs .v {
@@ -3765,12 +3803,12 @@ table.sum-table tr.sum-total td {
 }
 
 #sheet .rp-h {
-  font-family: var(--mono);
+  font-family: var(--sans);
   font-size: 9.5px;
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: .12em;
   text-transform: uppercase;
-  color: #555;
+  color: var(--doc-ink, #1E3A5F);
   margin: 0 0 6px;
   break-after: avoid
 }
@@ -3823,7 +3861,7 @@ table.sum-table tr.sum-total td {
 }
 
 #sheet .rp-pl th {
-  padding: 0 4px 3px;
+  padding: 4px 4px 3px;
   font-size: 8.5px
 }
 
@@ -3859,7 +3897,7 @@ table.sum-table tr.sum-total td {
 }
 
 #sheet .rp-pl tr.net td {
-  border-top: 2px solid #141E19;
+  border-top: 2px solid var(--doc-accent, #1E3A5F);
   border-bottom: none;
   padding-top: 6px;
   font-size: 12.5px;
@@ -3962,7 +4000,7 @@ table.sum-table tr.sum-total td {
   max-width: 360px;
   height: 7px;
   margin: 7px 0 2px;
-  border: 1px solid #141E19;
+  border: 1px solid var(--doc-accent, #1E3A5F);
   -webkit-print-color-adjust: exact;
   print-color-adjust: exact
 }
@@ -3970,7 +4008,7 @@ table.sum-table tr.sum-total td {
 #sheet .rp-meter span {
   display: block;
   height: 100%;
-  background: #141E19
+  background: var(--doc-accent, #1E3A5F)
 }
 
 #sheet .rp-meter.done span {
@@ -3988,7 +4026,8 @@ table.sum-table tr.sum-total td {
 #sheet .rp-title {
   margin: 0 0 4px;
   padding-bottom: 5px;
-  border-bottom: 2px solid #141E19;
+  border-bottom: 2px solid var(--doc-accent, #1E3A5F);
+  color: var(--doc-ink, #1E3A5F);
   font-family: var(--cond);
   font-size: 17px;
   font-weight: 700;
@@ -6431,6 +6470,80 @@ ul.list.board-list li .track {
 
 .lh-preview .lh-missing {
   color: #8a6d1a
+}
+
+/* the page footer, which prints in the page's bottom margin */
+.lh-preview .doc-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 22px;
+  padding-top: 8px;
+  border-top: 1px dashed #D5DAE1;
+  font: 9.5px Helvetica, Arial, sans-serif;
+  color: #5b6472
+}
+
+/* Admin -> Company's branding: the logo as uploaded, and the colours */
+.brand-logo {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap
+}
+
+.brand-logo .brand-logo-box {
+  display: grid;
+  place-items: center;
+  min-width: 120px;
+  height: 64px;
+  padding: 6px 10px;
+  background: #fff;
+  border: 1px dashed var(--rule);
+  border-radius: var(--radius-sm);
+  color: #8A93A0;
+  font-size: 12px
+}
+
+.brand-logo .brand-logo-box img {
+  max-width: 220px;
+  max-height: 52px;
+  object-fit: contain
+}
+
+.brand-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center
+}
+
+.brand-swatches button.sw {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .35);
+  cursor: pointer;
+  padding: 0
+}
+
+.brand-swatches button.sw.on {
+  border-color: var(--ink);
+  box-shadow: inset 0 0 0 3px var(--card)
+}
+
+.brand-swatches input[type="color"] {
+  width: 38px;
+  height: 32px;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  cursor: pointer
+}
+
+.brand-swatches input.brand-hex {
+  width: 96px;
+  font-family: var(--mono)
 }
 
 .field textarea {

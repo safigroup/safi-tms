@@ -10,7 +10,7 @@ import { splitLines } from "@/lib/company";
 import { Letterhead, useCompany } from "@/lib/components/Company";
 import { PageLoading } from "@/lib/components/Loading";
 import { PageBand } from "@/lib/components/PageBand";
-import { t, invoiceTypeLabel, type PrintLang } from "@/lib/print/translations";
+import { countryName, printDate, t, invoiceTypeLabel, type PrintLang } from "@/lib/print/translations";
 import type { ArInvoice, BillableTrip } from "@/lib/types";
 import { useCompanyTimeZone } from "@/lib/components/CompanyTimeZone";
 import { CashAccountField, useCashAccountChoice } from "@/lib/components/CashAccountField";
@@ -696,14 +696,15 @@ function PrintSheet({ detail, lang, onDone }: { detail: InvoiceDetail; lang: Pri
   const rec = payments.reduce((s, p) => s + Number(p.amount), 0);
   const c = inv.customers;
   const monthly = !!inv.period_start;
+  // A customer without terms of its own: when this invoice is due (from
+  // the customer's payment days), not any one company's usual split.
+  const dueBy = `${t(lang, "payment_due_by")} ${printDate(lang, inv.due_on)}.`;
   const defaultTerms = monthly
-    ? t(lang, inv.invoice_type === "biweekly" ? "biweekly_terms" : "monthly_terms")
-    : lang === "fr"
-      ? "50 % au chargement, 50 % à la livraison. USD uniquement."
-      : "50% on loading, 50% on delivery. USD only.";
+    ? `${t(lang, inv.invoice_type === "biweekly" ? "biweekly_terms" : "monthly_terms")} ${dueBy}`
+    : dueBy;
   const locale = lang === "fr" ? "fr-FR" : "en-GB";
-  const printDay = (day: string | null) =>
-    day ? new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${day}T00:00:00Z`)).replace(/ /g, "\u00a0") : "—";
+  // Kept on one line in the narrow dates column: "24 Nov 2026".
+  const printDay = (day: string | null) => (day ? printDate(lang, day).replace(/ /g, "\u00a0") : "—");
   const withEarlier = lines.some((l) => l.trip_id && trips[l.trip_id]?.invoiced_before > 0);
 
   return createPortal(
@@ -712,7 +713,7 @@ function PrintSheet({ detail, lang, onDone }: { detail: InvoiceDetail; lang: Pri
         <Letterhead />
         <div className="im">
           <div className="big">{t(lang, "invoice")}</div>
-          {inv.invoice_no}<br />{t(lang, "issued")} {inv.issued_on}<br />{t(lang, "due")} {inv.due_on}
+          <b>{inv.invoice_no}</b><br />{t(lang, "issued")} {printDate(lang, inv.issued_on)}<br />{t(lang, "due")} {printDate(lang, inv.due_on)}
         </div>
       </div>
       <div className="parties">
@@ -720,7 +721,7 @@ function PrintSheet({ detail, lang, onDone }: { detail: InvoiceDetail; lang: Pri
           <h4>{t(lang, "invoice_to")}</h4>
           <div style={{ fontSize: 14, fontWeight: 600 }}>{c?.name || ""}</div>
           <div style={{ fontSize: 12, color: "#333" }}>
-            {c?.country || ""}
+            {countryName(lang, c?.country)}
             {c?.tpin ? <>{" "}<br />TPIN {c.tpin}</> : null}
             {c?.contact_email ? <><br />{c.contact_email}</> : null}
           </div>

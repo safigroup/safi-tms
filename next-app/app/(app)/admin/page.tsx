@@ -1500,7 +1500,7 @@ function MilestoneEditor({
           <div className="hint" style={{ margin: "11px 0" }}>
             {rows.length === 0
               ? (allowEmpty ? "No rows — using the organization's default schedule." : "At least one milestone is required.")
-              : `Total: $${total.toFixed(2)} — percentages are calculated from these amounts automatically.`}
+              : `Total: $${total.toFixed(2)}. A trip whose freight is $${total.toFixed(2)} is invoiced exactly these amounts; any other trip is invoiced the same shares of its own freight.`}
           </div>
           <button className="primary" type="button" disabled={saving || !valid} onClick={handleSave}>
             {saving ? "Saving…" : "Save schedule"}

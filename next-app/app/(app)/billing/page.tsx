@@ -47,6 +47,20 @@ type LineTrip = {
   actual_delivery_at: string | null;
   revenue_usd: number;
   invoiced_before: number;
+  // every stage invoiced for the trip (per-trip invoices only)
+  account: TripStage[];
+};
+
+type TripStage = {
+  invoice_id: string;
+  invoice_no: string;
+  stage: string;
+  issued_on: string;
+  status: string;
+  amount: number;
+  received: number;
+  last_paid_on: string | null;
+  this_invoice: boolean;
 };
 
 type InvoiceDetail = {
@@ -683,6 +697,76 @@ function InvoiceDetailPanel({
   );
 }
 
+// Under a per-trip invoice's totals: the trip's whole account -- its agreed
+// freight, each stage invoiced (on loading, on delivery…) with what has been
+// received on it, whatever isn't invoiced yet, and the balance left to pay.
+// Left off when the trip has one invoice for the whole freight: the totals
+// above already say it all.
+function TripAccount({ trip, currency, lang, printDay }: { trip: LineTrip; currency: string; lang: PrintLang; printDay: (day: string | null) => string }) {
+  const timeZone = useCompanyTimeZone();
+  const cents = (n: number) => Math.round(n * 100) / 100;
+  const rows = trip.account ?? [];
+  const invoiced = cents(rows.reduce((s, r) => s + Number(r.amount), 0));
+  const notYet = Math.max(0, cents(Number(trip.revenue_usd) - invoiced));
+  if (rows.length < 2 && notYet < 0.01) return null;
+  const total = cents(invoiced + notYet);
+  const received = cents(rows.reduce((s, r) => s + Number(r.received), 0));
+  const balance = cents(total - received);
+
+  return (
+    <section className="trip-acct">
+      <div className="sec-title">{t(lang, "trip_account")} · {trip.trip_no}</div>
+      <div className="sec-note">
+        {trip.origin} → {trip.destination} · {t(lang, "agreed_freight")} {m2(trip.revenue_usd, currency)} · {t(lang, "as_at")} {printDate(lang, today(timeZone))}
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>{t(lang, "stage")}</th>
+            <th>{t(lang, "invoice")}</th>
+            <th>{t(lang, "issued_col")}</th>
+            <th className="num">{t(lang, "amount")}</th>
+            <th className="num">{t(lang, "received_col")}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.invoice_id} className={r.this_invoice ? "this" : undefined}>
+              <td>{invoiceTypeLabel(lang, r.stage)}</td>
+              <td>
+                {r.invoice_no}
+                {r.this_invoice ? <span className="inv-sub"> ({t(lang, "this_invoice")})</span> : null}
+              </td>
+              <td>{printDay(r.issued_on)}</td>
+              <td className="num">{m2(r.amount, currency)}</td>
+              <td className="num">
+                {r.received > 0 ? m2(r.received, currency) : "—"}
+                {r.received > 0 && r.last_paid_on ? <div className="inv-sub">{t(lang, "received_on")} {printDay(r.last_paid_on)}</div> : null}
+              </td>
+            </tr>
+          ))}
+          {notYet >= 0.01 ? (
+            <tr>
+              <td colSpan={3}>{t(lang, "not_yet_invoiced")}</td>
+              <td className="num">{m2(notYet, currency)}</td>
+              <td className="num">—</td>
+            </tr>
+          ) : null}
+          <tr className="sum">
+            <td colSpan={3}>{t(lang, "trip_total")}</td>
+            <td className="num">{m2(total, currency)}</td>
+            <td className="num">{m2(received, currency)}</td>
+          </tr>
+        </tbody>
+      </table>
+      <div className="trip-acct-left">
+        <span>{balance < 0 ? t(lang, "credit_on_trip") : t(lang, "balance_to_pay")}</span>
+        <span>{m2(Math.abs(balance), currency)}</span>
+      </div>
+    </section>
+  );
+}
+
 function PrintSheet({ detail, lang, onDone }: { detail: InvoiceDetail; lang: PrintLang; onDone: () => void }) {
   const bank = splitLines(useCompany().bank_details);
   useEffect(() => {
@@ -796,6 +880,11 @@ function PrintSheet({ detail, lang, onDone }: { detail: InvoiceDetail; lang: Pri
         {rec > 0 ? <div><span>{t(lang, "received_to_date")}</span><span>− {m2(rec, inv.currency)}</span></div> : null}
         <div className="due"><span>{t(lang, "amount_due")}</span><span>{m2(Number(inv.total_due) - rec, inv.currency)}</span></div>
       </div>
+      {!monthly
+        ? [...new Set(lines.map((l) => l.trip_id).filter((x): x is string => !!x))].map((id) =>
+            trips[id] ? <TripAccount key={id} trip={trips[id]} currency={inv.currency} lang={lang} printDay={printDay} /> : null,
+          )
+        : null}
       <div className="terms">
         <b>{t(lang, "payment_terms")}</b><br />{c?.payment_terms || defaultTerms}
         {/* Left off until the company's bank details are entered (Admin -> Company). */}

@@ -122,6 +122,18 @@ const STRINGS: Record<string, { en: string; fr: string }> = {
   },
   // an invoice's terms when its customer has none of its own: "... 14 Jan 2027."
   payment_due_by: { en: "Payment due by", fr: "Paiement à régler au plus tard le" },
+  // a per-trip invoice's trip account: every stage of the trip, and what's left
+  trip_account: { en: "Trip account", fr: "Compte du voyage" },
+  as_at: { en: "As at", fr: "Au" },
+  agreed_freight: { en: "Agreed freight", fr: "Fret convenu" },
+  this_invoice: { en: "this invoice", fr: "cette facture" },
+  issued_col: { en: "Issued", fr: "Émise" },
+  received_col: { en: "Received", fr: "Reçu" },
+  received_on: { en: "on", fr: "le" },
+  not_yet_invoiced: { en: "Not yet invoiced", fr: "Pas encore facturé" },
+  trip_total: { en: "Total for the trip", fr: "Total du voyage" },
+  balance_to_pay: { en: "Balance to pay", fr: "Solde à payer" },
+  credit_on_trip: { en: "Overpaid on the trip", fr: "Trop-perçu sur le voyage" },
   balance_brought_forward: { en: "Balance brought forward", fr: "Solde reporté" },
   money_in_dr: { en: "Money in (Dr)", fr: "Entrées (débit)" },
   money_out_cr: { en: "Money out (Cr)", fr: "Sorties (crédit)" },

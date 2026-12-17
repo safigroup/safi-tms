@@ -3561,6 +3561,41 @@ table.sum-table tr.sum-total td {
   vertical-align: top
 }
 
+/* A per-trip invoice's trip account (billing/page.tsx TripAccount): each
+   stage invoiced for the trip, a total row, and the balance left to pay. */
+#sheet .trip-acct {
+  break-inside: avoid
+}
+
+#sheet .trip-acct table td {
+  font-size: 12px
+}
+
+#sheet .trip-acct tr.this td {
+  font-weight: 600
+}
+
+#sheet .trip-acct tr.sum td {
+  border-top: 1.5px solid var(--doc-accent, #1E3A5F);
+  border-bottom: none;
+  font-weight: 700
+}
+
+#sheet .trip-acct-left {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+  width: max-content;
+  min-width: 280px;
+  margin: 8px 0 0 auto;
+  padding: 7px 10px;
+  border: 1.5px solid var(--doc-accent, #1E3A5F);
+  border-radius: 4px;
+  color: var(--doc-ink, #1E3A5F);
+  font-size: 13.5px;
+  font-weight: 700
+}
+
 #sheet .inv-sub {
   margin-top: 2px;
   font-size: 10.5px;

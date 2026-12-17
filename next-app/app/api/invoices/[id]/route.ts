@@ -18,6 +18,37 @@ type LineTrip = {
   actual_delivery_at: string | null;
   revenue_usd: number;
   invoiced_before: number;
+  // A per-trip invoice's printout: every stage invoiced for the trip so far
+  // (this invoice included, cancelled ones left out), with what has been
+  // received on each. Left empty on a period invoice.
+  account: TripStage[];
+};
+
+export type TripStage = {
+  invoice_id: string;
+  invoice_no: string;
+  stage: string; // invoice_type: "On loading", "On delivery", "monthly"…
+  issued_on: string;
+  status: string;
+  amount: number; // this trip's lines on the invoice
+  received: number; // payments on it, this trip's share when it covers several
+  last_paid_on: string | null;
+  this_invoice: boolean;
+};
+
+type StageLine = {
+  trip_id: string;
+  line_total: number;
+  invoices: {
+    id: string;
+    invoice_no: string;
+    invoice_type: string;
+    issued_on: string;
+    status: string;
+    subtotal: number;
+    created_at: string;
+    payments: { amount: number; received_on: string }[];
+  };
 };
 
 // Bundles printInvoice()'s three queries plus billInvoice()'s payments
@@ -61,7 +92,7 @@ export async function GET(
   const tripIds = [...new Set((lines.data ?? []).map((l: { trip_id: string | null }) => l.trip_id).filter((x): x is string => !!x))];
   const trips: Record<string, LineTrip> = {};
   if (tripIds.length) {
-    const [board, earlier] = await Promise.all([
+    const [board, earlier, stageLines] = await Promise.all([
       ctx.admin
         .from("trip_board")
         .select("trip_id, trip_no, origin, destination, route, fleet_no, horse_reg, trailer_reg, commodity, container_no, actual_load_date, actual_delivery_at, revenue_usd")
@@ -74,10 +105,72 @@ export async function GET(
         .in("trip_id", tripIds)
         .neq("invoices.status", "cancelled")
         .lt("invoices.created_at", invoice.created_at),
+      // A per-trip invoice (a stage: on loading, on delivery…) prints the
+      // trip's account: each stage invoiced for it, with what has been
+      // received on each, and the balance left to pay.
+      invoice.period_start
+        ? Promise.resolve({ data: [] })
+        : ctx.admin
+            .from("invoice_lines")
+            .select("trip_id, line_total, invoices!inner(id, invoice_no, invoice_type, issued_on, status, subtotal, created_at, payments(amount, received_on))")
+            .eq("org_id", ctx.orgId)
+            .in("trip_id", tripIds)
+            .neq("invoices.status", "cancelled"),
     ]);
-    for (const b of (board.data ?? []) as Omit<LineTrip, "invoiced_before">[]) trips[b.trip_id] = { ...b, invoiced_before: 0 };
+    for (const b of (board.data ?? []) as Omit<LineTrip, "invoiced_before" | "account">[]) trips[b.trip_id] = { ...b, invoiced_before: 0, account: [] };
     for (const l of (earlier.data ?? []) as { trip_id: string; line_total: number }[]) {
       if (trips[l.trip_id]) trips[l.trip_id].invoiced_before += Number(l.line_total);
+    }
+
+    // The trip's account (per-trip invoices only; empty on a period one).
+    const stages = (stageLines.data ?? []) as unknown as StageLine[];
+    const paid = new Map<string, { sum: number; last: string | null }>();
+    for (const l of stages) {
+      if (paid.has(l.invoices.id)) continue;
+      paid.set(l.invoices.id, {
+        sum: (l.invoices.payments ?? []).reduce((sum, p) => sum + Number(p.amount), 0),
+        last: (l.invoices.payments ?? []).map((p) => p.received_on).sort().at(-1) ?? null,
+      });
+    }
+    const cents = (n: number) => Math.round(n * 100) / 100;
+    for (const tripId of tripIds) {
+      const trip = trips[tripId];
+      if (!trip) continue;
+      const byInvoice = new Map<string, TripStage>();
+      const raisedAt = new Map<string, string>();
+      for (const l of stages.filter((x) => x.trip_id === tripId)) {
+        const inv = l.invoices;
+        const row = byInvoice.get(inv.id) ?? {
+          invoice_id: inv.id,
+          invoice_no: inv.invoice_no,
+          stage: inv.invoice_type,
+          issued_on: inv.issued_on,
+          status: inv.status,
+          amount: 0,
+          received: 0,
+          last_paid_on: null,
+          this_invoice: inv.id === invoice.id,
+        };
+        raisedAt.set(inv.id, inv.created_at);
+        row.amount += Number(l.line_total);
+        byInvoice.set(inv.id, row);
+      }
+      // Oldest first: by the day issued, then the order they were raised.
+      trip.account = [...byInvoice.values()]
+        .sort((a, b) => a.issued_on.localeCompare(b.issued_on) || (raisedAt.get(a.invoice_id) ?? "").localeCompare(raisedAt.get(b.invoice_id) ?? ""))
+        .map((row) => {
+          // An invoice covering several trips: this trip's share of what was
+          // received on it, never more than its line.
+          const p = paid.get(row.invoice_id);
+          const subtotal = Number(stages.find((x) => x.invoices.id === row.invoice_id)?.invoices.subtotal ?? row.amount);
+          const share = subtotal > 0 ? row.amount / subtotal : 1;
+          return {
+            ...row,
+            amount: cents(row.amount),
+            received: cents(Math.min(row.amount, (p?.sum ?? 0) * share)),
+            last_paid_on: p?.last ?? null,
+          };
+        });
     }
   }
 

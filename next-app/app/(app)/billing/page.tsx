@@ -14,9 +14,8 @@ import { countryName, printDate, t, invoiceTypeLabel, type PrintLang } from "@/l
 import type { ArInvoice, BillableTrip } from "@/lib/types";
 import { useCompanyTimeZone } from "@/lib/components/CompanyTimeZone";
 import { CashAccountField, useCashAccountChoice } from "@/lib/components/CashAccountField";
-import { isMonthly, monthlyByCustomer } from "@/lib/billing/monthly";
-import { monthName } from "@/lib/trucks/salaries";
-import { InvoiceTrips, MonthlyInvoicePanel, MonthlyRow } from "./monthly";
+import { cycleOf, isPeriodic, periodicByCustomer, periodicNoun, periodLabel, withAdvance } from "@/lib/billing/periodic";
+import { InvoiceTrips, PeriodInvoicePanel, PeriodRow } from "./periodic";
 
 // Mirrors lib/auth/permissions.ts's CAN_MANAGE_BILLING -- UI convenience
 // only (hides actions a role can't use), the route handlers are the real check.
@@ -60,7 +59,7 @@ type InvoiceDetail = {
     total_due: number;
     issued_on: string;
     due_on: string;
-    // A monthly invoice's month; null otherwise.
+    // A period invoice's first and last days (a month, or half of one); null otherwise.
     period_start: string | null;
     period_end: string | null;
     customers: { name: string; country: string | null; tpin: string | null; contact_email: string | null; payment_terms: string | null } | null;
@@ -97,8 +96,8 @@ export default function BillingPage() {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- opening the linked trip once its data is in
       setTab("bill");
       setSelected(wanted);
-    } else if (customer && data.monthly.some((t) => t.customer_id === customer)) {
-      // A link to a monthly customer (?customer=, from the Overview) opens their month.
+    } else if (customer && data.periodic.some((t) => t.customer_id === customer)) {
+      // A link to a customer billed by period (?customer=, from the Overview) opens their period.
       setTab("month");
       setSelected(customer);
     }
@@ -122,19 +121,19 @@ export default function BillingPage() {
   const blocked = data.billable.filter((t) => t.milestones_due.length > 0 && !t.milestones_due.some((m) => m.raisable));
   const blockedVal = blocked.reduce((s, t) => s + t.milestones_due.reduce((s2, m) => s2 + m.amount_usd, 0), 0);
 
-  // Monthly-billed customers: a month's invoice is due once the month is
-  // over (lib/billing/monthly.ts). The tab shows once any customer is
-  // billed monthly.
-  const monthly = monthlyByCustomer(data.monthly, today(timeZone));
-  const monthlyDue = monthly.filter((c) => c.dueMonth);
-  const monthlyDueVal = monthly.reduce((s, c) => s + c.dueAmount, 0);
-  const monthlyDueTrips = monthly.reduce((s, c) => s + c.due.length, 0);
-  const monthlyWaiting = monthly.reduce((s, c) => s + c.waiting.length, 0);
-  const monthlyWaitingVal = monthly.reduce((s, c) => s + c.waitingAmount, 0);
-  const showMonthly = monthly.length > 0 || data.customers.some((c) => isMonthly(c.billing));
-  const readyVal = raisable + monthlyDueVal;
-  const readyTrips = data.billable.length + monthlyDueTrips;
-  const podCount = blocked.length + monthlyWaiting;
+  // Customers billed by period (monthly or bi-weekly): a period's invoice is
+  // due once the period is over (lib/billing/periodic.ts). The tab shows
+  // once any customer is billed by period.
+  const periodic = periodicByCustomer(data.periodic, today(timeZone));
+  const periodDue = periodic.filter((c) => c.duePeriod);
+  const periodDueVal = periodic.reduce((s, c) => s + c.dueAmount, 0);
+  const periodDueTrips = periodic.reduce((s, c) => s + c.due.length, 0);
+  const periodWaiting = periodic.reduce((s, c) => s + c.waiting.length, 0);
+  const periodWaitingVal = periodic.reduce((s, c) => s + c.waitingAmount, 0);
+  const showPeriodic = periodic.length > 0 || data.customers.some((c) => isPeriodic(c.billing));
+  const readyVal = raisable + periodDueVal;
+  const readyTrips = data.billable.length + periodDueTrips;
+  const podCount = blocked.length + periodWaiting;
 
   const bucketFn = BUCKETS.find((b) => b[0] === bucket)![2];
   const invRows = data.ar.filter(bucketFn);
@@ -154,10 +153,10 @@ export default function BillingPage() {
       <PageBand
         kicker="Billing"
         title={readyVal > 0 ? `${m0(readyVal)} ready to invoice` : out.length ? `${out.length} unpaid invoice${out.length === 1 ? "" : "s"}` : "All caught up"}
-        sub={`${data.billable.length} trip${data.billable.length === 1 ? "" : "s"} to bill${monthlyDue.length ? ` · ${monthlyDue.length} monthly invoice${monthlyDue.length === 1 ? "" : "s"} due` : ""} · ${out.length} invoice${out.length === 1 ? "" : "s"} unpaid${overdue.length ? `, ${overdue.length} overdue` : ""}`}
+        sub={`${data.billable.length} trip${data.billable.length === 1 ? "" : "s"} to bill${periodDue.length ? ` · ${periodDue.length} ${periodicNoun(periodDue.map((c) => c.cycle), periodDue.length)} due` : ""} · ${out.length} invoice${out.length === 1 ? "" : "s"} unpaid${overdue.length ? `, ${overdue.length} overdue` : ""}`}
         figs={[
           { key: "raise", k: "Ready to raise", v: m0(readyVal), tone: readyVal > 0 ? "pos" : undefined, n: `${readyTrips} trip${readyTrips === 1 ? "" : "s"}` },
-          { key: "pod", k: "Blocked on POD", v: m0(blockedVal + monthlyWaitingVal), tone: podCount ? "warn" : undefined, n: `${podCount} delivered, no POD` },
+          { key: "pod", k: "Blocked on POD", v: m0(blockedVal + periodWaitingVal), tone: podCount ? "warn" : undefined, n: `${podCount} delivered, no POD` },
           { key: "out", k: "Outstanding", v: m0(totalOut), n: `${out.length} unpaid` },
           { key: "over", k: "Overdue", v: m0(totalOver), tone: overdue.length ? "bad" : undefined, n: overdue.length ? overdue.length + " past due" : "nothing past due" },
         ]}
@@ -168,9 +167,9 @@ export default function BillingPage() {
             <button className={tab === "bill" ? "on" : ""} onClick={() => { setTab("bill"); setSelected(null); }}>
               Ready to bill {data.billable.length ? <span className="c">{data.billable.length}</span> : null}
             </button>
-            {showMonthly ? (
+            {showPeriodic ? (
               <button className={tab === "month" ? "on" : ""} onClick={() => { setTab("month"); setSelected(null); }}>
-                Monthly {monthlyDue.length ? <span className="c">{monthlyDue.length}</span> : null}
+                By period {periodDue.length ? <span className="c">{periodDue.length}</span> : null}
               </button>
             ) : null}
             <button className={tab === "inv" ? "on" : ""} onClick={() => { setTab("inv"); setSelected(null); }}>
@@ -210,9 +209,9 @@ export default function BillingPage() {
                 );
               }) : <li className="empty">Nothing waiting to be billed.</li>
             ) : tab === "month" ? (
-              monthly.length ? monthly.map((c) => (
-                <MonthlyRow key={c.customer_id} c={c} selected={selected === c.customer_id} onSelect={() => setSelected(c.customer_id)} />
-              )) : <li className="empty">No monthly customer has delivered trips left to invoice.</li>
+              periodic.length ? periodic.map((c) => (
+                <PeriodRow key={c.customer_id} c={c} selected={selected === c.customer_id} onSelect={() => setSelected(c.customer_id)} />
+              )) : <li className="empty">No customer billed monthly or bi-weekly has delivered trips left to invoice.</li>
             ) : (
               invRows.length ? invRows.map((i) => {
                 const st = Number(i.outstanding) <= 0 ? "good" : i.days_overdue > 0 ? "bad" : "violet";
@@ -220,7 +219,7 @@ export default function BillingPage() {
                   <li key={i.id} className={"tap" + (selected === i.id ? " sel" : "")} onClick={() => setSelected(i.id)}>
                     <div>
                       <div className="r-no">
-                        {i.invoice_no} · {i.period_start ? `${monthName(i.period_start)} · ${i.trip_count} trip${i.trip_count === 1 ? "" : "s"}` : i.trips || ""}
+                        {i.invoice_no} · {i.period_start && i.period_end ? `${periodLabel(i.period_start, i.period_end)} · ${i.trip_count} trip${i.trip_count === 1 ? "" : "s"}` : i.trips || ""}
                       </div>
                       <div className="r-title">{i.customer}</div>
                       <div className="r-sub">{lab(i.invoice_type)} · issued {i.issued_on}</div>
@@ -245,7 +244,10 @@ export default function BillingPage() {
             <RaiseInvoicePanel
               key={selected}
               trip={data.billable.find((t) => t.trip_id === selected)!}
-              balanceMonthly={data.customers.find((c) => c.id === data.billable.find((t) => t.trip_id === selected)?.customer_id)?.billing === "monthly_advance"}
+              balanceBy={(() => {
+                const billing = data.customers.find((c) => c.id === data.billable.find((t) => t.trip_id === selected)?.customer_id)?.billing;
+                return withAdvance(billing) ? cycleOf(billing) : null;
+              })()}
               onRaised={async (invoiceId) => {
                 await load();
                 setTab("inv");
@@ -253,10 +255,10 @@ export default function BillingPage() {
               }}
               canWrite={canWrite}
             />
-          ) : tab === "month" && selected && monthly.some((c) => c.customer_id === selected) ? (
-            <MonthlyInvoicePanel
+          ) : tab === "month" && selected && periodic.some((c) => c.customer_id === selected) ? (
+            <PeriodInvoicePanel
               key={selected}
-              c={monthly.find((c) => c.customer_id === selected)!}
+              c={periodic.find((c) => c.customer_id === selected)!}
               board={data.board}
               paymentDays={Number(data.customers.find((c) => c.id === selected)?.payment_days ?? 0)}
               canWrite={canWrite}
@@ -287,13 +289,14 @@ export default function BillingPage() {
 
 function RaiseInvoicePanel({
   trip,
-  balanceMonthly,
+  balanceBy,
   onRaised,
   canWrite,
 }: {
   trip: BillableTrip;
-  // The customer is billed monthly after an advance: only the advance is raised here.
-  balanceMonthly: boolean;
+  // The customer is billed by period after an advance ("monthly" or
+  // "biweekly"): only the advance is raised here.
+  balanceBy: "monthly" | "biweekly" | null;
   onRaised: (invoiceId: string) => Promise<void>;
   canWrite: boolean;
 }) {
@@ -379,9 +382,9 @@ function RaiseInvoicePanel({
                 That milestone stays locked until the POD is marked received.
               </div>
             ) : null}
-            {balanceMonthly ? (
+            {balanceBy ? (
               <div className="d-hint" style={{ marginTop: 10 }}>
-                {trip.customer} is billed monthly: only the advance is invoiced here. The rest goes on their monthly invoice (Monthly tab) once the trip is delivered.
+                {trip.customer} is billed {balanceBy === "monthly" ? "monthly" : "bi-weekly"}: only the advance is invoiced here. The rest goes on their {balanceBy === "monthly" ? "monthly" : "bi-weekly"} invoice (By period tab) once the trip is delivered.
               </div>
             ) : null}
           </>
@@ -539,7 +542,7 @@ function InvoiceDetailPanel({
         <div className="tc-title">{i.customer}</div>
         <div className="r-sub">
           {i.period_start
-            ? `Monthly · ${monthName(i.period_start)} · ${i.trip_count} trip${i.trip_count === 1 ? "" : "s"}`
+            ? `${i.invoice_type === "biweekly" ? "Bi-weekly" : "Monthly"} · ${periodLabel(i.period_start, i.period_end ?? i.period_start)} · ${i.trip_count} trip${i.trip_count === 1 ? "" : "s"}`
             : `${lab(i.invoice_type)} · ${i.trips || ""}`}
         </div>
         <div className="d-figs">
@@ -696,10 +699,12 @@ function PrintSheet({ detail, lang, onDone }: { detail: InvoiceDetail; lang: Pri
   // A customer without terms of its own: when this invoice is due (from
   // the customer's payment days), not any one company's usual split.
   const dueBy = `${t(lang, "payment_due_by")} ${printDate(lang, inv.due_on)}.`;
-  const defaultTerms = monthly ? `${t(lang, "monthly_terms")} ${dueBy}` : dueBy;
+  const defaultTerms = monthly
+    ? `${t(lang, inv.invoice_type === "biweekly" ? "biweekly_terms" : "monthly_terms")} ${dueBy}`
+    : dueBy;
   const locale = lang === "fr" ? "fr-FR" : "en-GB";
-  const printDay = (day: string | null) =>
-    day ? new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${day}T00:00:00Z`)).replace(/ /g, "\u00a0") : "—";
+  // Kept on one line in the narrow dates column: "24 Nov 2026".
+  const printDay = (day: string | null) => (day ? printDate(lang, day).replace(/ /g, "\u00a0") : "—");
   const withEarlier = lines.some((l) => l.trip_id && trips[l.trip_id]?.invoiced_before > 0);
 
   return createPortal(
@@ -724,7 +729,7 @@ function PrintSheet({ detail, lang, onDone }: { detail: InvoiceDetail; lang: Pri
         <div style={{ textAlign: "right" }}>
           <h4>{t(lang, monthly ? "period" : "stage")}</h4>
           <div style={{ fontSize: 13 }}>
-            {monthly ? monthName(inv.period_start!, locale) : invoiceTypeLabel(lang, inv.invoice_type)}
+            {monthly ? periodLabel(inv.period_start!, inv.period_end ?? inv.period_start!, locale) : invoiceTypeLabel(lang, inv.invoice_type)}
           </div>
         </div>
       </div>

@@ -116,6 +116,10 @@ const STRINGS: Record<string, { en: string; fr: string }> = {
     en: "Invoiced monthly for the trips delivered in the period.",
     fr: "Facturation mensuelle des voyages livrés au cours de la période.",
   },
+  biweekly_terms: {
+    en: "Invoiced twice a month for the trips delivered in the period.",
+    fr: "Facturation bimensuelle des voyages livrés au cours de la période.",
+  },
   // an invoice's terms when its customer has none of its own: "... 14 Jan 2027."
   payment_due_by: { en: "Payment due by", fr: "Paiement à régler au plus tard le" },
   balance_brought_forward: { en: "Balance brought forward", fr: "Solde reporté" },
@@ -241,6 +245,7 @@ const INVOICE_TYPE_FR: Record<string, string> = {
   delivery: "Livraison",
   full: "Intégral",
   monthly: "Mensuelle",
+  biweekly: "Bimensuelle",
 };
 
 // Printed as a name, capitalised like the French ones: "Fuel", "Border fees".

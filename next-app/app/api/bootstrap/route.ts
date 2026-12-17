@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { getAuthedOrgContext } from "@/lib/auth/getAuthedOrgContext";
 import { CAN_SEE_QUOTE_REQUESTS } from "@/lib/auth/permissions";
 import { resolveMilestonesDue, type Milestone } from "@/lib/billing/paymentSchedule";
-import { isMonthly, type MonthlyTrip } from "@/lib/billing/monthly";
+import { cycleOf, type PeriodTrip } from "@/lib/billing/periodic";
 import { dayIn } from "@/lib/format";
 import { allRows, chunks } from "@/lib/reports/rows";
 
@@ -88,15 +88,16 @@ export async function GET() {
 
   const allMilestones: Milestone[] = milestones.rows;
 
-  // Monthly-billed customers' trips go on one invoice a month: once a trip
-  // is delivered, whatever of it isn't invoiced yet is listed for that
-  // invoice. Trip by trip, 'monthly' customers have nothing to raise and
-  // 'monthly_advance' ones only their advances (milestones that don't need
-  // the POD) -- the same rule raise_invoice() enforces.
+  // Customers billed by period (monthly or bi-weekly) have their trips put
+  // on one invoice a period: once a trip is delivered, whatever of it isn't
+  // invoiced yet is listed for that invoice. Trip by trip, 'monthly' and
+  // 'biweekly' customers have nothing to raise and the '_advance' ones only
+  // their advances (milestones that don't need the POD) -- the same rule
+  // raise_invoice() enforces.
   const billingOf = new Map((customers.rows as { id: string; billing?: string }[]).map((c) => [c.id, c.billing ?? "per_trip"]));
   const day = dayIn(ctx.timeZone);
   const boardById = new Map((board.rows as { trip_id: string; actual_delivery_at: string | null; pod_received_at: string | null }[]).map((b) => [b.trip_id, b]));
-  const monthly: MonthlyTrip[] = [];
+  const periodic: PeriodTrip[] = [];
   const billableWithMilestones = (billable.rows as { trip_id: string; customer_id: string; customer: string; status: string; pod_in_hand: boolean; revenue_usd: number }[])
     .map((t) => {
       const billing = billingOf.get(t.customer_id) ?? "per_trip";
@@ -106,14 +107,16 @@ export async function GET() {
         { customer_id: t.customer_id, status: t.status, pod_in_hand: t.pod_in_hand, revenue_usd: Number(t.revenue_usd) },
         invoiced,
       );
-      if (isMonthly(billing)) {
+      const cycle = cycleOf(billing);
+      if (cycle) {
         const b = boardById.get(t.trip_id);
         const remaining = Math.round((Number(t.revenue_usd) - invoiced) * 100) / 100;
         if (b?.actual_delivery_at && remaining > 0.01) {
-          monthly.push({
+          periodic.push({
             trip_id: t.trip_id,
             customer_id: t.customer_id,
             customer: t.customer,
+            cycle,
             revenue: Number(t.revenue_usd),
             invoiced,
             remaining,
@@ -123,7 +126,7 @@ export async function GET() {
           });
         }
       }
-      const perTrip = billing === "monthly" ? [] : billing === "monthly_advance" ? due.filter((m) => !m.requires_pod) : due;
+      const perTrip = !cycle ? due : billing.endsWith("_advance") ? due.filter((m) => !m.requires_pod) : [];
       return { ...t, milestones_due: perTrip };
     })
     .filter((t) => t.milestones_due.length > 0);
@@ -134,7 +137,7 @@ export async function GET() {
     userId: ctx.userId,
     board: board.rows,
     billable: billableWithMilestones,
-    monthly,
+    periodic,
     ar: ar.rows,
     fx: fx.rows,
     customers: customers.rows,

@@ -3740,6 +3740,49 @@ table.sum-table tr.sum-total td {
   color: var(--doc-ink, #1E3A5F)
 }
 
+/* An invoice's foot: how to pay (terms, bank details) on the left, beside
+   what's due on the right -- the space the totals left empty -- so the trip's
+   account can follow and a per-trip invoice still fits on one page. They
+   stack when the sheet is narrow (a preview on a phone). */
+:is(#sheet, .lh-preview) .inv-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 14px 24px;
+  margin-top: 14px;
+  break-inside: avoid
+}
+
+:is(#sheet, .lh-preview) .inv-foot .terms {
+  flex: 1 1 240px;
+  min-width: 0;
+  margin-top: 0;
+  padding: 10px 12px;
+  line-height: 1.45
+}
+
+:is(#sheet, .lh-preview) .inv-foot .terms .remit {
+  margin-top: 8px
+}
+
+/* The trip's account under it, kept tight so a trip of three stages still
+   fits on the invoice's page. */
+:is(#sheet, .lh-preview) .trip-acct .sec-title {
+  margin-top: 18px;
+  padding-top: 8px
+}
+
+:is(#sheet, .lh-preview) .trip-acct table th,
+:is(#sheet, .lh-preview) .trip-acct table td {
+  padding-top: 6px;
+  padding-bottom: 6px
+}
+
+:is(#sheet, .lh-preview) .inv-foot .totals {
+  flex: none;
+  margin-top: 0
+}
+
 /* The printed truck report (app/(app)/reports/print-sheet.tsx): a first
    page that always fits on one sheet, then the detail and the trip ledgers
    each starting a page of their own. Rows and blocks don't split across

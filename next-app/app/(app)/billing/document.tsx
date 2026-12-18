@@ -296,26 +296,27 @@ function InvoiceBody({ detail, lang }: { detail: InvoiceDetail; lang: PrintLang 
           </tbody>
         </table>
       )}
-      <div className="totals">
-        <div><span>{t(lang, "subtotal")}</span><span>{m2(inv.subtotal, inv.currency)}</span></div>
-        {rec > 0 ? <div><span>{t(lang, "received_to_date")}</span><span>− {m2(rec, inv.currency)}</span></div> : null}
-        <div className="due"><span>{t(lang, "amount_due")}</span><span>{m2(Number(inv.total_due) - rec, inv.currency)}</span></div>
+      {/* How to pay beside what's due, so a per-trip invoice with its
+          trip's account below still fits on one page. */}
+      <div className="inv-foot">
+        <div className="terms">
+          <div><b>{t(lang, "payment_terms")}</b><br />{c?.payment_terms || defaultTerms}</div>
+          {/* Left off until the company's bank details are entered (Admin -> Company). */}
+          {bank.length ? (
+            <div className="remit"><b>{t(lang, "remit_to")}</b><br />{bank.map((line, idx) => <span key={idx}>{line}<br /></span>)}</div>
+          ) : null}
+        </div>
+        <div className="totals">
+          <div><span>{t(lang, "subtotal")}</span><span>{m2(inv.subtotal, inv.currency)}</span></div>
+          {rec > 0 ? <div><span>{t(lang, "received_to_date")}</span><span>− {m2(rec, inv.currency)}</span></div> : null}
+          <div className="due"><span>{t(lang, "amount_due")}</span><span>{m2(Number(inv.total_due) - rec, inv.currency)}</span></div>
+        </div>
       </div>
       {!monthly
         ? [...new Set(lines.map((l) => l.trip_id).filter((x): x is string => !!x))].map((id) =>
             trips[id] ? <TripAccount key={id} trip={trips[id]} currency={inv.currency} lang={lang} printDay={printDay} /> : null,
           )
         : null}
-      <div className="terms">
-        <b>{t(lang, "payment_terms")}</b><br />{c?.payment_terms || defaultTerms}
-        {/* Left off until the company's bank details are entered (Admin -> Company). */}
-        {bank.length ? (
-          <>
-            <br /><br />
-            <b>{t(lang, "remit_to")}</b><br />{bank.map((line, idx) => <span key={idx}>{line}<br /></span>)}
-          </>
-        ) : null}
-      </div>
     </>
   );
 }

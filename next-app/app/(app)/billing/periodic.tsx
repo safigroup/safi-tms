@@ -2,7 +2,7 @@
 
 import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { dayIn, m0, m2, today } from "@/lib/format";
+import { dayIn, m0, m2, rigLine, today } from "@/lib/format";
 import { dayLabel } from "@/lib/reports/periods";
 import { useCompanyTimeZone } from "@/lib/components/CompanyTimeZone";
 import {
@@ -158,7 +158,7 @@ export function PeriodInvoicePanel({
     const on = tickable && !off.has(t.trip_id);
     const what = [
       `delivered ${dayLabel(t.delivered_on)}`,
-      b?.fleet_no ? b.fleet_no + (b.trailer_reg ? ` · ${b.trailer_reg}` : "") : null,
+      b ? rigLine(b) || null : null,
       t.invoiced > 0 ? `${m2(t.invoiced)} invoiced before, of ${m2(t.revenue)}` : null,
     ].filter(Boolean).join(" · ");
     return (
@@ -253,7 +253,17 @@ export function InvoiceTrips({
   currency,
 }: {
   lines: { trip_id: string | null; line_total: number }[];
-  trips: Record<string, { trip_no: string; origin: string; destination: string; actual_delivery_at: string | null; invoiced_before: number }>;
+  trips: Record<string, {
+    trip_no: string;
+    origin: string;
+    destination: string;
+    actual_delivery_at: string | null;
+    invoiced_before: number;
+    horse_reg: string | null;
+    fleet_no: string | null;
+    trailer_reg: string | null;
+    driver: string | null;
+  }>;
   currency: string;
 }) {
   const timeZone = useCompanyTimeZone();
@@ -269,6 +279,7 @@ export function InvoiceTrips({
                 {t ? `${t.origin} → ${t.destination}` : ""}
                 {t?.actual_delivery_at ? ` · delivered ${dayLabel(dayIn(timeZone)(t.actual_delivery_at))}` : ""}
               </div>
+              {t && rigLine(t) ? <div className="r-sub">{rigLine(t)}</div> : null}
             </div>
             <div className="r-right">
               <div className="r-amt">{m2(l.line_total, currency)}</div>

@@ -3555,6 +3555,62 @@ table.sum-table tr.sum-total td {
   white-space: nowrap
 }
 
+/* A per-trip invoice's trip (billing/page.tsx Shipment): the truck, trailer,
+   driver, dates and cargo in a ruled box under "Invoice to". */
+:is(#sheet, .lh-preview) .shipment {
+  margin: -6px 0 12px;
+  padding: 8px 12px 9px;
+  border: 1px solid var(--doc-rule, #C7CED8);
+  border-radius: 4px;
+  break-inside: avoid
+}
+
+:is(#sheet, .lh-preview) .shipment h4 {
+  font-family: var(--sans);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: var(--doc-ink, #1E3A5F);
+  margin: 0 0 6px
+}
+
+/* The trip's route, after its number, in ordinary type. */
+:is(#sheet, .lh-preview) .shipment .ship-route {
+  margin-left: 6px;
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  color: #1F2430
+}
+
+:is(#sheet, .lh-preview) .shipment dl {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px 18px;
+  margin: 0
+}
+
+:is(#sheet, .lh-preview) .shipment dl > .wide {
+  grid-column: span 2
+}
+
+:is(#sheet, .lh-preview) .shipment dt {
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: #6B7280
+}
+
+:is(#sheet, .lh-preview) .shipment dd {
+  margin: 1px 0 0;
+  font-size: 12px;
+  color: #1F2430;
+  overflow-wrap: break-word
+}
+
 /* A monthly invoice: a line per trip, its details under the first line. */
 #sheet table.month-lines td {
   font-size: 12px;
@@ -3605,6 +3661,18 @@ table.sum-table tr.sum-total td {
 
 #sheet table.month-lines td.num {
   white-space: nowrap
+}
+
+/* A plate or trip number never splits over two lines. */
+#sheet table.month-lines .keep {
+  white-space: nowrap
+}
+
+#sheet table.month-lines .inv-route {
+  margin-top: 2px;
+  font-size: 11px;
+  color: #1F2430;
+  line-height: 1.35
 }
 
 #sheet .sec-title {

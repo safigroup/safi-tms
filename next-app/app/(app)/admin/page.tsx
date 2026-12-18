@@ -530,6 +530,15 @@ function CompanyPreview({ draft }: { draft: CompanyDetails | null }) {
             <div style={{ fontSize: 12.5 }}>On delivery</div>
           </div>
         </div>
+        <section className="shipment">
+          <h4>Shipment · TRIP-0001 <span className="ship-route">Dar es Salaam → Lubumbashi</span></h4>
+          <dl>
+            <div><dt>Truck</dt><dd>T 123 ABC (TRK-01)</dd></div>
+            <div><dt>Trailer</dt><dd>T 456 DEF</dd></div>
+            <div><dt>Driver</dt><dd>The trip&apos;s driver</dd></div>
+            <div><dt>Delivered</dt><dd>{issued}</dd></div>
+          </dl>
+        </section>
         <table>
           <thead><tr><th>Description</th><th className="num">Amount</th></tr></thead>
           <tbody><tr><td>Freight, Dar es Salaam → Lubumbashi, 1 × 40 ft</td><td className="num">USD 4,200.00</td></tr></tbody>

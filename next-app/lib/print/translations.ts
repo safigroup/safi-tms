@@ -108,6 +108,11 @@ const STRINGS: Record<string, { en: string; fr: string }> = {
   account: { en: "Account", fr: "Compte" },
   period: { en: "Period", fr: "Période" },
 
+  // an invoice's trip: what went, and who drove it
+  shipment: { en: "Shipment", fr: "Transport" },
+  cargo: { en: "Cargo", fr: "Marchandise" },
+  truck_driver: { en: "Truck & driver", fr: "Camion et chauffeur" },
+
   // monthly invoice: a line per trip
   dates: { en: "Dates", fr: "Dates" },
   freight: { en: "Freight", fr: "Fret" },

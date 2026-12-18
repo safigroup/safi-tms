@@ -5,13 +5,13 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { dayIn, m0, m2, lab, today } from "@/lib/format";
+import { dayIn, m0, m2, lab, rigLine, today, truckName } from "@/lib/format";
 import { splitLines } from "@/lib/company";
 import { Letterhead, useCompany } from "@/lib/components/Company";
 import { PageLoading } from "@/lib/components/Loading";
 import { PageBand } from "@/lib/components/PageBand";
 import { countryName, printDate, t, invoiceTypeLabel, type PrintLang } from "@/lib/print/translations";
-import type { ArInvoice, BillableTrip } from "@/lib/types";
+import type { ArInvoice, BillableTrip, BoardTrip } from "@/lib/types";
 import { useCompanyTimeZone } from "@/lib/components/CompanyTimeZone";
 import { CashAccountField, useCashAccountChoice } from "@/lib/components/CashAccountField";
 import { cycleOf, isPeriodic, periodicByCustomer, periodicNoun, periodLabel, withAdvance } from "@/lib/billing/periodic";
@@ -40,7 +40,9 @@ type LineTrip = {
   destination: string;
   fleet_no: string | null;
   horse_reg: string | null;
+  // the trailer that went on the trip (recorded when it started loading)
   trailer_reg: string | null;
+  driver: string | null;
   commodity: string | null;
   container_no: string | null;
   actual_load_date: string | null;
@@ -149,6 +151,17 @@ export default function BillingPage() {
   const readyTrips = data.billable.length + periodDueTrips;
   const podCount = blocked.length + periodWaiting;
 
+  // What went on each trip (truck, trailer, driver), for the lists' rows.
+  const boardById = new Map(data.board.map((b) => [b.trip_id, b]));
+  const boardByNo = new Map(data.board.map((b) => [b.trip_no, b]));
+  const invoiceRig = (i: ArInvoice) => {
+    const onIt = (i.trips ?? "").split(", ").map((no) => boardByNo.get(no)).filter((b): b is BoardTrip => !!b);
+    if (onIt.length === 1) return rigLine(onIt[0]);
+    // An invoice for several trips: the trucks that ran them.
+    const trucks = [...new Set(onIt.map((b) => b.fleet_no || b.horse_reg).filter(Boolean))];
+    return trucks.length ? `Trucks ${trucks.slice(0, 4).join(", ")}${trucks.length > 4 ? ` +${trucks.length - 4}` : ""}` : "";
+  };
+
   const bucketFn = BUCKETS.find((b) => b[0] === bucket)![2];
   const invRows = data.ar.filter(bucketFn);
   const canWrite = CAN_MANAGE_BILLING.includes(data.role);
@@ -207,12 +220,15 @@ export default function BillingPage() {
                   ? raisableNow.map((m) => <span key={m.seq} className="pill violet">{m.label.toLowerCase()} due</span>)
                   : [<span key="w" className="pill warn">waiting on POD</span>];
                 const nextAmount = (raisableNow[0] ?? t.milestones_due[0])?.amount_usd ?? 0;
+                const b = boardById.get(t.trip_id);
+                const rig = b ? rigLine(b) : "";
                 return (
                   <li key={t.trip_id} className={"tap" + (selected === t.trip_id ? " sel" : "")} onClick={() => setSelected(t.trip_id)}>
                     <div>
                       <div className="r-no">{t.trip_no}</div>
                       <div className="r-title">{t.customer}</div>
                       <div className="r-sub">{t.route}</div>
+                      {rig ? <div className="r-sub">{rig}</div> : null}
                       <div className="r-tags">{tags}</div>
                     </div>
                     <div className="r-right">
@@ -229,6 +245,7 @@ export default function BillingPage() {
             ) : (
               invRows.length ? invRows.map((i) => {
                 const st = Number(i.outstanding) <= 0 ? "good" : i.days_overdue > 0 ? "bad" : "violet";
+                const rig = invoiceRig(i);
                 return (
                   <li key={i.id} className={"tap" + (selected === i.id ? " sel" : "")} onClick={() => setSelected(i.id)}>
                     <div>
@@ -237,6 +254,7 @@ export default function BillingPage() {
                       </div>
                       <div className="r-title">{i.customer}</div>
                       <div className="r-sub">{lab(i.invoice_type)} · issued {i.issued_on}</div>
+                      {rig ? <div className="r-sub">{rig}</div> : null}
                       <div className="r-tags">
                         <span className={"pill " + st}>{Number(i.outstanding) <= 0 ? "settled" : lab(i.status)}</span>
                         {i.days_overdue > 0 ? <span className="pill bad">{i.days_overdue}d overdue</span> : null}
@@ -258,6 +276,10 @@ export default function BillingPage() {
             <RaiseInvoicePanel
               key={selected}
               trip={data.billable.find((t) => t.trip_id === selected)!}
+              rig={(() => {
+                const b = boardById.get(selected);
+                return b ? rigLine(b) : "";
+              })()}
               balanceBy={(() => {
                 const billing = data.customers.find((c) => c.id === data.billable.find((t) => t.trip_id === selected)?.customer_id)?.billing;
                 return withAdvance(billing) ? cycleOf(billing) : null;
@@ -303,11 +325,14 @@ export default function BillingPage() {
 
 function RaiseInvoicePanel({
   trip,
+  rig,
   balanceBy,
   onRaised,
   canWrite,
 }: {
   trip: BillableTrip;
+  // Truck, trailer and driver, on one line.
+  rig: string;
   // The customer is billed by period after an advance ("monthly" or
   // "biweekly"): only the advance is raised here.
   balanceBy: "monthly" | "biweekly" | null;
@@ -361,6 +386,7 @@ function RaiseInvoicePanel({
         <div className="r-no">{trip.trip_no}</div>
         <div className="tc-title">{trip.customer}</div>
         <div className="r-sub">{trip.route}</div>
+        {rig ? <div className="r-sub">{rig}</div> : null}
         <div className="d-figs">
           <div><div className="k">Freight</div><div className="v">{m2(trip.revenue_usd)}</div></div>
           <div><div className="k">Remaining</div><div className="v">{m2(trip.milestones_due.reduce((s, m) => s + m.amount_usd, 0))}</div></div>
@@ -545,6 +571,9 @@ function InvoiceDetailPanel({
   }
 
   const toRemove = payments?.find((p) => p.id === removingId) ?? null;
+  // A per-trip invoice's trip: what went on it, under the header.
+  const detailTrips = detail ? Object.values(detail.trips) : [];
+  const oneTrip = !i.period_start && detailTrips.length === 1 ? detailTrips[0] : null;
 
   return (
     <>
@@ -559,6 +588,7 @@ function InvoiceDetailPanel({
             ? `${i.invoice_type === "biweekly" ? "Bi-weekly" : "Monthly"} · ${periodLabel(i.period_start, i.period_end ?? i.period_start)} · ${i.trip_count} trip${i.trip_count === 1 ? "" : "s"}`
             : `${lab(i.invoice_type)} · ${i.trips || ""}`}
         </div>
+        {oneTrip && rigLine(oneTrip) ? <div className="r-sub">{rigLine(oneTrip)}</div> : null}
         <div className="d-figs">
           <div><div className="k">Invoiced</div><div className="v">{m2(i.total_due, i.currency)}</div></div>
           <div><div className="k">Paid</div><div className="v pos">{m2(i.paid, i.currency)}</div></div>
@@ -702,6 +732,37 @@ function InvoiceDetailPanel({
 // received on it, whatever isn't invoiced yet, and the balance left to pay.
 // Left off when the trip has one invoice for the whole freight: the totals
 // above already say it all.
+// A per-trip invoice's trip, under "Invoice to": the truck (plate and the
+// company's alias for it), the trailer that went, the driver, the dates and
+// the cargo -- what a customer checks against their gate and delivery
+// records. All from the trip, so a reprint always matches it; the parts
+// a trip hasn't got (no delivery yet, no trailer recorded) are left out.
+function Shipment({ trip, lang, printDay }: { trip: LineTrip; lang: PrintLang; printDay: (day: string | null) => string }) {
+  const timeZone = useCompanyTimeZone();
+  const items: [string, string][] = (
+    [
+      [t(lang, "truck"), truckName(trip.horse_reg, trip.fleet_no)],
+      [t(lang, "trailer"), trip.trailer_reg ?? ""],
+      [t(lang, "driver"), trip.driver ?? ""],
+      [t(lang, "container"), trip.container_no ?? ""],
+      [t(lang, "loaded"), trip.actual_load_date ? printDay(trip.actual_load_date) : ""],
+      [t(lang, "delivered"), trip.actual_delivery_at ? printDay(dayIn(timeZone)(trip.actual_delivery_at)) : ""],
+      [t(lang, "cargo"), trip.commodity ?? ""],
+    ] as [string, string][]
+  ).filter(([, v]) => v.trim());
+  const cargoLabel = t(lang, "cargo");
+  return (
+    <section className="shipment">
+      <h4>{t(lang, "shipment")} · {trip.trip_no} <span className="ship-route">{trip.origin} → {trip.destination}</span></h4>
+      <dl>
+        {items.map(([k, v]) => (
+          <div key={k} className={k === cargoLabel ? "wide" : undefined}><dt>{k}</dt><dd>{v}</dd></div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
 function TripAccount({ trip, currency, lang, printDay }: { trip: LineTrip; currency: string; lang: PrintLang; printDay: (day: string | null) => string }) {
   const timeZone = useCompanyTimeZone();
   const cents = (n: number) => Math.round(n * 100) / 100;
@@ -817,13 +878,18 @@ function PrintSheet({ detail, lang, onDone }: { detail: InvoiceDetail; lang: Pri
           </div>
         </div>
       </div>
+      {!monthly
+        ? [...new Set(lines.map((l) => l.trip_id).filter((x): x is string => !!x))].map((id) =>
+            trips[id] ? <Shipment key={id} trip={trips[id]} lang={lang} printDay={printDay} /> : null,
+          )
+        : null}
       {monthly ? (
         <table className="month-lines">
           <thead>
             <tr>
               <th>{t(lang, "trip")}</th>
               <th>{t(lang, "dates")}</th>
-              <th>{t(lang, "route")}</th>
+              <th>{t(lang, "truck_driver")}</th>
               {withEarlier ? <th className="num">{t(lang, "freight")}</th> : null}
               {withEarlier ? <th className="num">{t(lang, "invoiced_before")}</th> : null}
               <th className="num">{t(lang, "amount")}</th>
@@ -833,11 +899,12 @@ function PrintSheet({ detail, lang, onDone }: { detail: InvoiceDetail; lang: Pri
             {lines.map((l, idx) => {
               const tr = l.trip_id ? trips[l.trip_id] : undefined;
               const cargo = [tr?.commodity, tr?.container_no ? `${t(lang, "container")} ${tr.container_no}` : null].filter(Boolean).join(" · ");
-              const truck = tr?.horse_reg || tr?.fleet_no;
+              const truck = truckName(tr?.horse_reg, tr?.fleet_no);
               return (
                 <tr key={idx}>
                   <td>
-                    <b>{tr?.trip_no ?? l.description}</b>
+                    <b className="keep">{tr?.trip_no ?? l.description}</b>
+                    {tr ? <div className="inv-route">{tr.origin} → {tr.destination}</div> : null}
                     {cargo ? <div className="inv-sub">{cargo}</div> : null}
                   </td>
                   <td>
@@ -845,12 +912,9 @@ function PrintSheet({ detail, lang, onDone }: { detail: InvoiceDetail; lang: Pri
                     <div className="inv-sub">{t(lang, "delivered")} {printDay(tr?.actual_delivery_at ? dayIn(timeZone)(tr.actual_delivery_at) : null)}</div>
                   </td>
                   <td>
-                    {tr ? `${tr.origin} → ${tr.destination}` : l.description}
-                    {truck ? (
-                      <div className="inv-sub">
-                        {t(lang, "truck")} {truck}{tr?.trailer_reg ? ` · ${t(lang, "trailer")} ${tr.trailer_reg}` : ""}
-                      </div>
-                    ) : null}
+                    <span className="keep">{truck || "—"}</span>
+                    {tr?.trailer_reg ? <div className="inv-sub">{t(lang, "trailer")} <span className="keep">{tr.trailer_reg}</span></div> : null}
+                    {tr?.driver ? <div className="inv-sub">{tr.driver}</div> : null}
                   </td>
                   {withEarlier ? <td className="num">{m2(Number(l.line_total) + (tr?.invoiced_before ?? 0), inv.currency)}</td> : null}
                   {withEarlier ? <td className="num">{tr?.invoiced_before ? `− ${m2(tr.invoiced_before, inv.currency)}` : "—"}</td> : null}

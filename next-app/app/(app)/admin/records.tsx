@@ -109,7 +109,7 @@ export const RECORDS: Record<RecordKind, KindConfig> = {
       { k: "contact_email", label: "Email", type: "email", section: "Contact", span: 2 },
       {
         k: "billing", label: "How they're billed", type: "select", section: "Billing", span: 3, opts: BILLING_CYCLES, optLabels: BILLING_LABEL, def: "per_trip",
-        hint: "Monthly or bi-weekly: one invoice a period, raised from Billing → By period. With an advance, each trip's advance is still invoiced on its own.",
+        hint: "Monthly or bi-weekly: one invoice a period, raised from Billing → To invoice once the period has ended. With an advance, each trip's advance is still invoiced on its own.",
       },
       { k: "payment_days", label: "Days to pay", type: "number", section: "Billing", def: 0, hint: "0 = on presentation." },
       { k: "payment_terms", label: "Payment terms", type: "text", section: "Billing", span: 4, def: "50% on loading, 50% on delivery. USD only.", hint: "Printed on their invoices." },

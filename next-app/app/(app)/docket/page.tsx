@@ -127,7 +127,8 @@ export default function DocketPage() {
   const [costs, setCosts] = useState<TripCost[]>([]);
   const [allocations, setAllocations] = useState<TripAllocation[]>([]);
   const [documents, setDocuments] = useState<TripDocument[]>([]);
-  const [tab, setTab] = useState<"costs" | "docs">("costs");
+  // A link can open a trip's documents (?tab=docs): Billing's "Add POD".
+  const [tab, setTab] = useState<"costs" | "docs">(() => (searchParams.get("tab") === "docs" ? "docs" : "costs"));
   // How the costs are listed: as logged (newest first), by day, or by
   // where on the route they were paid. Remembered in this browser.
   const [costView, setCostView] = useState<CostView>(() => {

@@ -3612,32 +3612,32 @@ table.sum-table tr.sum-total td {
 }
 
 /* A monthly invoice: a line per trip, its details under the first line. */
-#sheet table.month-lines td {
+:is(#sheet, .lh-preview) table.month-lines td {
   font-size: 12px;
   vertical-align: top
 }
 
 /* A per-trip invoice's trip account (billing/page.tsx TripAccount): each
    stage invoiced for the trip, a total row, and the balance left to pay. */
-#sheet .trip-acct {
+:is(#sheet, .lh-preview) .trip-acct {
   break-inside: avoid
 }
 
-#sheet .trip-acct table td {
+:is(#sheet, .lh-preview) .trip-acct table td {
   font-size: 12px
 }
 
-#sheet .trip-acct tr.this td {
+:is(#sheet, .lh-preview) .trip-acct tr.this td {
   font-weight: 600
 }
 
-#sheet .trip-acct tr.sum td {
+:is(#sheet, .lh-preview) .trip-acct tr.sum td {
   border-top: 1.5px solid var(--doc-accent, #1E3A5F);
   border-bottom: none;
   font-weight: 700
 }
 
-#sheet .trip-acct-left {
+:is(#sheet, .lh-preview) .trip-acct-left {
   display: flex;
   justify-content: space-between;
   gap: 24px;
@@ -3652,30 +3652,30 @@ table.sum-table tr.sum-total td {
   font-weight: 700
 }
 
-#sheet .inv-sub {
+:is(#sheet, .lh-preview) .inv-sub {
   margin-top: 2px;
   font-size: 10.5px;
   color: #555;
   line-height: 1.35
 }
 
-#sheet table.month-lines td.num {
+:is(#sheet, .lh-preview) table.month-lines td.num {
   white-space: nowrap
 }
 
 /* A plate or trip number never splits over two lines. */
-#sheet table.month-lines .keep {
+:is(#sheet, .lh-preview) table.month-lines .keep {
   white-space: nowrap
 }
 
-#sheet table.month-lines .inv-route {
+:is(#sheet, .lh-preview) table.month-lines .inv-route {
   margin-top: 2px;
   font-size: 11px;
   color: #1F2430;
   line-height: 1.35
 }
 
-#sheet .sec-title {
+:is(#sheet, .lh-preview) .sec-title {
   font-family: var(--sans);
   font-size: 10px;
   font-weight: 700;
@@ -3763,7 +3763,7 @@ table.sum-table tr.sum-total td {
 }
 
 /* a line under a section heading saying what the section counts */
-#sheet .sec-note {
+:is(#sheet, .lh-preview) .sec-note {
   font-size: 11px;
   color: #555;
   margin: 4px 0 8px;
@@ -7351,4 +7351,770 @@ input.rec-amt:not([type="checkbox"]):not([type="radio"]) {
   .rec-way-add {
     grid-template-columns: minmax(0, 1fr)
   }
+}
+
+/* Billing (app/(app)/billing): To invoice, Invoices, Customers, and their
+   pop-ups. Tables are Admin's (.rec-table, which stacks into cards on a
+   phone); pop-ups are Admin's .rec-dialog, wider. */
+.bl-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 18px
+}
+
+.bl-panel .rec-tools {
+  align-items: center
+}
+
+.bl-h {
+  margin: 0;
+  font-family: var(--cond);
+  font-weight: 700;
+  font-size: 18px;
+  flex: none
+}
+
+.bl-note {
+  font-size: 13px;
+  color: var(--ink-soft);
+  line-height: 1.45
+}
+
+.bl-soon {
+  background: transparent;
+  border-style: dashed;
+  box-shadow: none
+}
+
+.bl-raise-n {
+  margin-left: auto;
+  height: 40px
+}
+
+.bl-table tbody tr {
+  cursor: default
+}
+
+.bl-table tbody tr:hover td {
+  background: none
+}
+
+.bl-table tbody tr.go {
+  cursor: pointer
+}
+
+.bl-table tbody tr.go:hover td {
+  background: var(--stamp-wash)
+}
+
+.bl-table tr.bl-empty td {
+  padding: 22px 16px;
+  color: var(--ink-soft);
+  text-align: center !important
+}
+
+.bl-table tfoot td {
+  padding: 12px 16px;
+  border-top: 1px solid var(--rule);
+  font-size: 13.5px;
+  vertical-align: top
+}
+
+.bl-tick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer
+}
+
+.bl-tick input {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  accent-color: var(--stamp)
+}
+
+.bl-mono {
+  font-family: var(--mono);
+  font-size: 13.5px;
+  letter-spacing: .02em
+}
+
+.rec-table td:first-child .rec-a.bl-mono {
+  font-size: 13.5px
+}
+
+.bl-late,
+.rec-b.bl-late {
+  color: var(--waiting)
+}
+
+.bl-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px
+}
+
+.pill.bl-plain {
+  color: var(--ink-soft);
+  border-color: var(--rule)
+}
+
+.pill.bl-blue {
+  color: var(--stamp);
+  border-color: var(--stamp);
+  background: var(--stamp-wash)
+}
+
+.pill.bl-late2 {
+  color: #A04A12;
+  border-color: #E8A979;
+  background: #FCEADC
+}
+
+[data-theme="dark"] .pill.bl-late2 {
+  color: #F2A46D;
+  border-color: #7A4524;
+  background: #33241A
+}
+
+.rec-edit.bl-pod {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+  color: var(--waiting);
+  border-color: var(--pill-warn-border)
+}
+
+.bl-strong {
+  font-weight: 600
+}
+
+.bl-muted {
+  color: var(--ink-soft)
+}
+
+.bl-pos {
+  color: var(--settled)
+}
+
+.bl-neg,
+td.bl-neg .rec-num {
+  color: var(--alert)
+}
+
+.bl-day {
+  white-space: nowrap
+}
+
+.bl-table .pill {
+  white-space: nowrap
+}
+
+.bl-open {
+  white-space: nowrap;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--stamp);
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left
+}
+
+.bl-open:hover {
+  text-decoration: underline
+}
+
+.bl-linkbtn {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--stamp);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer
+}
+
+.bl-sort {
+  width: auto;
+  height: 40px
+}
+
+.bl-filter-note {
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--rule);
+  background: var(--stamp-wash);
+  font-size: 13.5px
+}
+
+.bl-raised {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 0
+}
+
+.bl-dismiss {
+  height: auto;
+  margin-left: auto
+}
+
+/* the ageing bar: unpaid money by how late, each part a filter */
+.bl-age-panel {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px
+}
+
+.bl-age-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 12px
+}
+
+.bl-age {
+  display: flex;
+  gap: 2px;
+  height: 30px;
+  border-radius: 6px;
+  overflow: hidden
+}
+
+.bl-seg {
+  flex-basis: 0;
+  min-width: 10px;
+  padding: 0;
+  border: none;
+  cursor: pointer
+}
+
+.bl-age:has(.on) .bl-seg:not(.on) {
+  opacity: .4
+}
+
+.a0 {
+  background: #A9BCD0
+}
+
+.a1 {
+  background: #E9B44C
+}
+
+.a2 {
+  background: #D06C26
+}
+
+.a3 {
+  background: #9E1F14
+}
+
+.bl-age-legend {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px
+}
+
+.bl-leg {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer
+}
+
+.bl-leg.on {
+  border-color: var(--stamp);
+  background: var(--stamp-wash)
+}
+
+.bl-leg:disabled {
+  cursor: default;
+  opacity: .6
+}
+
+.bl-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  margin-top: 4px;
+  border-radius: 3px
+}
+
+.bl-leg-k {
+  display: block;
+  font-size: 13px;
+  font-weight: 600
+}
+
+/* the pop-ups */
+.rec-dialog.bl-dialog {
+  width: min(1200px, calc(100vw - 32px))
+}
+
+.bl-dsub {
+  margin-top: 4px;
+  font-size: 13.5px;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere
+}
+
+.bl-title-row {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px
+}
+
+.bl-title-row .bl-mono {
+  font-size: 20px
+}
+
+.bl-dbody {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto
+}
+
+.bl-split {
+  display: flex;
+  align-items: stretch;
+  min-height: 100%
+}
+
+.bl-drafts {
+  flex: 0 0 230px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  border-right: 1px solid var(--rule);
+  background: var(--ground)
+}
+
+.bl-draft {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--card)
+}
+
+.bl-draft.sel {
+  border-color: var(--stamp);
+  box-shadow: 0 0 0 1px var(--stamp)
+}
+
+.bl-draft.out {
+  opacity: .6
+}
+
+.bl-draft input {
+  width: 18px;
+  height: 18px;
+  margin: 2px 0 0;
+  flex: none;
+  accent-color: var(--stamp)
+}
+
+.bl-draft button {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer
+}
+
+.bl-draft-c {
+  font-weight: 600;
+  font-size: 13.5px;
+  overflow-wrap: anywhere
+}
+
+.bl-paper {
+  flex: 1 1 560px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px;
+  background: var(--ground)
+}
+
+.bl-paper .lh-preview {
+  width: 100%;
+  max-width: 780px;
+  margin: 0 auto;
+  box-sizing: border-box
+}
+
+.bl-print {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px
+}
+
+.bl-side {
+  flex: 0 0 320px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 18px;
+  border-left: 1px solid var(--rule)
+}
+
+.bl-side.wide {
+  flex-basis: 400px
+}
+
+.bl-side .field {
+  margin: 0
+}
+
+.bl-side-h {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--rule)
+}
+
+.bl-label {
+  display: block;
+  margin-bottom: 6px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--ink-soft)
+}
+
+.bl-ptrips {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  overflow: hidden
+}
+
+.bl-ptrip {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border-bottom: 1px solid var(--rule-soft);
+  cursor: pointer
+}
+
+.bl-ptrip:last-child {
+  border-bottom: none
+}
+
+.bl-ptrip.off {
+  opacity: .6;
+  cursor: default
+}
+
+.bl-ptrip input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--stamp)
+}
+
+.bl-ptrip > span:nth-child(2) {
+  display: flex;
+  flex-direction: column
+}
+
+.bl-foot-note {
+  flex: 1 1 260px;
+  font-size: 13px;
+  color: var(--ink-soft)
+}
+
+.bl-bad {
+  color: var(--alert);
+  font-weight: 600
+}
+
+.bl-none {
+  padding: 28px;
+  color: var(--ink-soft);
+  text-align: center
+}
+
+.bl-figs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px
+}
+
+.bl-big {
+  display: block;
+  font-size: 15.5px;
+  font-weight: 600
+}
+
+.bl-kv {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 16px;
+  font-size: 13.5px;
+  color: var(--ink-soft)
+}
+
+.bl-box {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  background: var(--field-bg)
+}
+
+.bl-box .field {
+  margin: 0
+}
+
+.bl-danger {
+  margin-top: 10px;
+  border-color: var(--pill-bad-border);
+  background: var(--pill-bad-bg)
+}
+
+.bl-h3 {
+  margin: 0 0 8px;
+  font-family: var(--cond);
+  font-weight: 700;
+  font-size: 16px
+}
+
+.bl-box .bl-h3 {
+  margin: 0
+}
+
+.bl-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px
+}
+
+.bl-2 .field {
+  margin: 0
+}
+
+.bl-pays {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--rule-soft)
+}
+
+.bl-pays li {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--rule-soft)
+}
+
+.bl-pays li.sel {
+  background: var(--pill-bad-bg)
+}
+
+.bl-removed {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px
+}
+
+.bl-cancel {
+  padding-top: 14px;
+  border-top: 1px solid var(--rule)
+}
+
+.bl-cancel > .rec-btn.link-bad {
+  height: 36px;
+  padding: 0
+}
+
+.bl-radios {
+  margin: 0;
+  padding: 0;
+  border: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px
+}
+
+.bl-radios label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  font-size: 14px
+}
+
+.bl-radios input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--stamp)
+}
+
+@media(max-width:900px) {
+  .bl-split {
+    flex-direction: column
+  }
+
+  .bl-drafts {
+    flex-basis: auto;
+    border-right: none;
+    border-bottom: 1px solid var(--rule)
+  }
+
+  .bl-side,
+  .bl-side.wide {
+    order: -1;
+    flex-basis: auto;
+    border-left: none;
+    border-bottom: 1px solid var(--rule)
+  }
+
+  .bl-drafts {
+    order: -2
+  }
+
+  .bl-paper .lh-preview {
+    overflow-x: auto
+  }
+}
+
+@media(max-width:640px) {
+  .rec-dialog.bl-dialog {
+    width: 100vw
+  }
+}
+
+@media(max-width:760px) {
+  .bl-raise-n {
+    width: 100%;
+    margin-left: 0
+  }
+
+  .bl-age-legend {
+    grid-template-columns: repeat(2, minmax(0, 1fr))
+  }
+
+  .bl-sort {
+    flex: 1 1 auto
+  }
+
+  .bl-table tfoot,
+  .bl-table tfoot tr {
+    display: block
+  }
+
+  .bl-table tfoot td {
+    display: block;
+    padding: 4px 16px;
+    border: none;
+    text-align: left !important
+  }
+
+  .bl-table tfoot tr {
+    padding: 8px 0;
+    border-top: 1px solid var(--rule)
+  }
+}
+
+/* A customer's statement, printed or in its pop-up. */
+:is(#sheet, .lh-preview) .st-due {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--doc-ink, #1E3A5F);
+  white-space: nowrap
+}
+
+:is(#sheet, .lh-preview) table.st-table td {
+  font-size: 11.5px;
+  padding: 6px 8px
+}
+
+:is(#sheet, .lh-preview) table.st-table tr.st-strong td {
+  font-weight: 700
+}
+
+:is(#sheet, .lh-preview) table.st-table tfoot td {
+  border-top: 1.5px solid var(--doc-accent, #1E3A5F);
+  border-bottom: none
+}
+
+:is(#sheet, .lh-preview) table.st-table tr {
+  break-inside: avoid
+}
+
+:is(#sheet, .lh-preview) .st-late {
+  color: #B23A26
+}
+
+:is(#sheet, .lh-preview) .st-ages {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  margin-top: 14px;
+  border: 1px solid var(--doc-rule, #C7CED8);
+  border-radius: 4px;
+  overflow: hidden;
+  break-inside: avoid
+}
+
+:is(#sheet, .lh-preview) .st-ages div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 10px;
+  border-right: 1px solid var(--doc-rule, #C7CED8);
+  font-size: 12px
+}
+
+:is(#sheet, .lh-preview) .st-ages span {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: #4A5260
+}
+
+:is(#sheet, .lh-preview) .st-ages div.st-total {
+  border-right: none;
+  background: var(--doc-accent, #1E3A5F);
+  color: var(--doc-on, #fff)
+}
+
+:is(#sheet, .lh-preview) .st-ages div.st-total span {
+  color: var(--doc-on, #fff)
 }

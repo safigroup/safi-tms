@@ -543,13 +543,15 @@ function CompanyPreview({ draft }: { draft: CompanyDetails | null }) {
           <thead><tr><th>Description</th><th className="num">Amount</th></tr></thead>
           <tbody><tr><td>Freight, Dar es Salaam → Lubumbashi, 1 × 40 ft</td><td className="num">USD 4,200.00</td></tr></tbody>
         </table>
-        <div className="totals">
-          <div className="due"><span>Amount due</span><span>USD 4,200.00</span></div>
-        </div>
-        <div className="terms">
-          <b>Remit to</b>
-          <br />
-          {bank.length ? bank.map((line, i) => <span key={i}>{line}<br /></span>) : <span className="lh-missing">No bank details yet: invoices print without this part.</span>}
+        <div className="inv-foot">
+          <div className="terms">
+            <b>Remit to</b>
+            <br />
+            {bank.length ? bank.map((line, i) => <span key={i}>{line}<br /></span>) : <span className="lh-missing">No bank details yet: invoices print without this part.</span>}
+          </div>
+          <div className="totals">
+            <div className="due"><span>Amount due</span><span>USD 4,200.00</span></div>
+          </div>
         </div>
         <div className="doc-foot"><span>{footerLine(c)}</span><span>1 / 1</span></div>
       </div>

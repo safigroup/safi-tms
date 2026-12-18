@@ -120,6 +120,10 @@ export type Customer = {
   // How their trips are invoiced (lib/billing/periodic.ts).
   billing: BillingCycle;
   payment_days: number;
+  // What prints on their invoices (Admin -> Customers).
+  tpin?: string | null;
+  contact_email?: string | null;
+  payment_terms?: string | null;
 };
 
 export type Route = {

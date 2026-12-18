@@ -6,7 +6,7 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const PERIOD_START = /^\d{4}-\d{2}-(01|16)$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// One invoice for a customer billed by period (Billing -> By period): a
+// One invoice for a customer billed by period (Billing -> To invoice): a
 // month, or for bi-weekly customers the 1st-15th or the 16th to the month's
 // end, named by its first day. Wraps raise_period_invoice(), which checks
 // the period fits the customer and every trip (the customer's, delivered by

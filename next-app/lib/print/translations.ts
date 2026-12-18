@@ -108,6 +108,26 @@ const STRINGS: Record<string, { en: string; fr: string }> = {
   account: { en: "Account", fr: "Compte" },
   period: { en: "Period", fr: "Période" },
 
+  // a customer's statement (Billing -> Customers)
+  statement: { en: "Statement", fr: "Relevé" },
+  account_of: { en: "Account of", fr: "Compte de" },
+  balance_due: { en: "Balance due", fr: "Solde dû" },
+  details: { en: "Details", fr: "Détails" },
+  invoiced_col: { en: "Invoiced", fr: "Facturé" },
+  paid_col: { en: "Paid", fr: "Payé" },
+  payment_word: { en: "Payment", fr: "Paiement" },
+  not_yet_due: { en: "Not yet due", fr: "Pas encore échu" },
+  late_1_30: { en: "1–30 days late", fr: "1–30 jours de retard" },
+  late_31_60: { en: "31–60 days late", fr: "31–60 jours de retard" },
+  late_60: { en: "Over 60 days late", fr: "Plus de 60 jours de retard" },
+  total_due: { en: "Total due", fr: "Total dû" },
+  unpaid_invoices: { en: "Unpaid invoices", fr: "Factures impayées" },
+  days_to_pay: { en: "days to pay", fr: "jours pour payer" },
+  on_receipt: { en: "payable on receipt", fr: "payable à réception" },
+  nothing_unpaid: { en: "Nothing unpaid.", fr: "Aucune facture impayée." },
+  // an invoice not raised yet (the Raise pop-up's preview)
+  number_on_raising: { en: "Number given on raising", fr: "Numéro attribué à l'émission" },
+
   // an invoice's trip: what went, and who drove it
   shipment: { en: "Shipment", fr: "Transport" },
   cargo: { en: "Cargo", fr: "Marchandise" },
@@ -306,6 +326,14 @@ const COUNTRY: Record<string, { en: string; fr: string }> = {
   TZ: { en: "Tanzania", fr: "Tanzanie" },
   ZM: { en: "Zambia", fr: "Zambie" },
 };
+
+// How a payment came in (Billing's methods), for a statement line:
+// "bank transfer", "virement bancaire". Anything else stays as typed.
+const PAY_METHOD_FR: Record<string, string> = { "bank transfer": "virement bancaire", cash: "espèces", "mobile money": "mobile money", cheque: "chèque" };
+export function payMethodLabel(lang: PrintLang, method: string): string {
+  const k = method.trim().toLowerCase();
+  return lang === "fr" ? (PAY_METHOD_FR[k] ?? method) : k;
+}
 
 export function countryName(lang: PrintLang, code: string | null | undefined): string {
   const c = (code ?? "").trim();

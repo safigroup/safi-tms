@@ -87,3 +87,30 @@ export async function getAuditLog(admin: SupabaseClient, orgId: string, tableNam
 
   return { entries, error: null };
 }
+
+// A line in a record's history that isn't a field edit -- an invoice raised,
+// a payment recorded, an invoice cancelled -- so its history can say who did
+// it. Best-effort, like writeAuditLog: the request already succeeded.
+export async function logEvent(
+  admin: SupabaseClient,
+  orgId: string,
+  tableName: string,
+  recordId: string,
+  editedBy: string,
+  field: string,
+  oldValue: string | null,
+  newValue: string | null,
+) {
+  const { error } = await admin.from("audit_log").insert({
+    org_id: orgId,
+    table_name: tableName,
+    record_id: recordId,
+    field,
+    old_value: oldValue,
+    new_value: newValue,
+    edited_by: editedBy,
+  });
+  if (error) {
+    console.error(`[audit_log] failed to record ${field} on ${tableName}/${recordId}:`, error.message);
+  }
+}

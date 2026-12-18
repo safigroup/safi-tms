@@ -8,6 +8,7 @@ import { Letterhead, useCompany } from "@/lib/components/Company";
 import { useCompanyTimeZone } from "@/lib/components/CompanyTimeZone";
 import { countryName, printDate, t, invoiceTypeLabel, type PrintLang } from "@/lib/print/translations";
 import { periodLabel } from "@/lib/billing/periodic";
+import type { InvoiceHistoryEvent } from "@/lib/types";
 
 // A printed invoice (window.print()) and the same invoice on screen in
 // Billing's pop-ups. GET /api/invoices/[id] returns an InvoiceDetail; the
@@ -65,6 +66,8 @@ export type InvoiceDetail = {
   trips: Record<string, LineTrip>;
   payments: { id: string; amount: number; currency: string; received_on: string; method: string | null; reference: string | null; cash_account_id: string | null }[];
   removedPayments: { payment: string | null; reason: string | null; by: string; at: string }[];
+  // What happened to it, oldest first (left out of a preview before raising).
+  history?: InvoiceHistoryEvent[];
 };
 
 // Under a per-trip invoice's totals: the trip's whole account -- its agreed

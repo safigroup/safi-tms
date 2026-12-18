@@ -618,3 +618,15 @@ export type BootstrapPayload = {
   // (CAN_SEE_QUOTE_REQUESTS); null when it has none or the role doesn't.
   quotes?: { slug: string; live: boolean; newRequests: number } | null;
 };
+
+// One line of an invoice's history (GET /api/invoices/[id], Billing's invoice
+// pop-up), oldest first. `at` is a moment, or a calendar day when `day` (the
+// due date); `by` is who did it, where that was recorded.
+export type InvoiceHistoryEvent = {
+  at: string;
+  day: boolean;
+  kind: "raised" | "payment" | "paid" | "due" | "removed" | "cancelled";
+  text: string;
+  by: string | null;
+  note: string | null;
+};

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getAuthedOrgContext } from "@/lib/auth/getAuthedOrgContext";
 import { CAN_MANAGE_BILLING } from "@/lib/auth/permissions";
 import { requestedCashAccount } from "@/lib/cashbook/server";
+import { logEvent } from "@/lib/auditLog";
 
 // Ports pay() (index.html). Currency is the invoice's own currency, not a
 // client-supplied value -- looked up server-side from the org-scoped
@@ -35,7 +36,7 @@ export async function POST(
     return NextResponse.json({ error: "invoice not found" }, { status: 404 });
   }
 
-  const { error } = await ctx.admin.from("payments").insert({
+  const { data: payment, error } = await ctx.admin.from("payments").insert({
     org_id: ctx.orgId,
     invoice_id: id,
     amount: amt,
@@ -44,11 +45,14 @@ export async function POST(
     method: body.method,
     reference: body.reference?.trim() || null,
     cash_account_id: requestedCashAccount(ctx.role, body.cashAccountId),
-  });
+  }).select("id").single();
 
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 400 });
   }
+
+  // Who recorded it, for the invoice's history (matched to the payment by id).
+  await logEvent(ctx.admin, ctx.orgId, "invoices", id, ctx.userId, "payment recorded", payment.id, null);
 
   return NextResponse.json({ ok: true });
 }

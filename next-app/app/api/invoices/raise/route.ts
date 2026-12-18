@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getAuthedOrgContext } from "@/lib/auth/getAuthedOrgContext";
 import { CAN_MANAGE_BILLING } from "@/lib/auth/permissions";
+import { logEvent } from "@/lib/auditLog";
 
 // Wraps raise_invoice() -- the RPC's amount math and business rules
 // (cumulative-percent-per-milestone, rounding-drift self-correction, the
@@ -34,6 +35,9 @@ export async function POST(request: Request) {
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 400 });
   }
+
+  // Who raised it, for the invoice's history.
+  await logEvent(ctx.admin, ctx.orgId, "invoices", data, ctx.userId, "invoice raised", null, null);
 
   return NextResponse.json({ id: data });
 }

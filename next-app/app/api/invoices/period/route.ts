@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getAuthedOrgContext } from "@/lib/auth/getAuthedOrgContext";
 import { CAN_MANAGE_BILLING } from "@/lib/auth/permissions";
+import { logEvent } from "@/lib/auditLog";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const PERIOD_START = /^\d{4}-\d{2}-(01|16)$/;
@@ -50,5 +51,8 @@ export async function POST(request: Request) {
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 400 });
   }
+  // Who raised it, for the invoice's history.
+  await logEvent(ctx.admin, ctx.orgId, "invoices", data, ctx.userId, "invoice raised", null, null);
+
   return NextResponse.json({ id: data });
 }

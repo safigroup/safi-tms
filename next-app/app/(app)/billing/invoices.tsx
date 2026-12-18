@@ -385,6 +385,8 @@ export function InvoiceDialog({
   const oneTrip = !i.period_start && trips.length === 1 ? trips[0] : null;
   const payments = detail?.payments ?? null;
   const toRemove = payments?.find((p) => p.id === removingId) ?? null;
+  // The time of day each event happened, in the company's time zone.
+  const clock = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", timeZone });
 
   async function post(url: string, body: unknown) {
     const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -534,16 +536,26 @@ export function InvoiceDialog({
                 </div>
               </div>
             ) : null}
-            {detail?.removedPayments.length ? (
-              <div className="bl-removed">
-                {detail.removedPayments.map((r, idx) => (
-                  <div key={idx} className="rec-b">
-                    Removed {dayLabel(dayIn(timeZone)(r.at))} by {r.by}: {r.payment || "a payment"}. {r.reason || "No reason recorded."}
-                  </div>
-                ))}
-              </div>
-            ) : null}
           </div>
+
+          {detail?.history?.length ? (
+            <div>
+              <h3 className="bl-h3">History</h3>
+              <ol className="bl-hist">
+                {detail.history.map((e, idx) => (
+                  <li key={idx} className={"k-" + e.kind}>
+                    <span className="bl-hist-when">
+                      {e.day ? dayLabel(e.at) : `${dayLabel(dayIn(timeZone)(e.at))}, ${clock.format(new Date(e.at))}`}
+                    </span>
+                    <span className="bl-hist-what">{e.text}</span>
+                    {e.by || e.note ? (
+                      <span className="rec-b">{[e.by ? `by ${e.by}` : null, e.note ? `“${e.note}”` : null].filter(Boolean).join(" · ")}</span>
+                    ) : null}
+                  </li>
+                ))}
+              </ol>
+            </div>
+          ) : null}
 
           {!cancelled && canWrite ? (
             <div className="bl-cancel">

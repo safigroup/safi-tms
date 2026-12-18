@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getAuthedOrgContext } from "@/lib/auth/getAuthedOrgContext";
 import { CAN_MANAGE_BILLING } from "@/lib/auth/permissions";
+import { logEvent } from "@/lib/auditLog";
 
 export async function POST(
   request: Request,
@@ -27,6 +28,9 @@ export async function POST(
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 400 });
   }
+
+  // Who cancelled it, for the invoice's history.
+  await logEvent(ctx.admin, ctx.orgId, "invoices", id, ctx.userId, "invoice cancelled", null, typeof reason === "string" ? reason.trim() || null : null);
 
   return NextResponse.json({ ok: true });
 }

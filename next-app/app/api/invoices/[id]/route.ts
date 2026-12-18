@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 import { getAuthedOrgContext } from "@/lib/auth/getAuthedOrgContext";
 import { getAuditLog } from "@/lib/auditLog";
+import { today } from "@/lib/format";
+import { dayLabel } from "@/lib/reports/periods";
+import type { InvoiceHistoryEvent as HistoryEvent } from "@/lib/types";
 
 // A line's trip, as the invoice's detail and printout show it.
 type LineTrip = {
@@ -182,12 +185,67 @@ export async function GET(
     delivered(a).localeCompare(delivered(b)) || (trips[a.trip_id]?.trip_no ?? "").localeCompare(trips[b.trip_id]?.trip_no ?? ""),
   );
 
+  // The invoice's history (who did it: from 18 Dec 2026 for raising,
+  // recording a payment and cancelling; always for removing a payment):
+  // raised, each payment as it was recorded (and the
+  // one that paid it off), the due date if it passed unpaid, payments
+  // removed, and cancelling -- with who did it, where that was recorded.
+  const audit = history.entries;
+  const byField = (field: string, match?: (e: (typeof audit)[number]) => boolean) =>
+    audit.find((e) => e.field === field && (!match || match(e)))?.edited_by_email ?? null;
+  const money = (n: number) => `${invoice.currency} ${Number(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const pays = ((payments.data ?? []) as { id: string; amount: number; received_on: string; method: string | null; reference: string | null; created_at: string }[])
+    .slice()
+    .sort((a, b) => a.created_at.localeCompare(b.created_at));
+  const events: HistoryEvent[] = [];
+  const createdDay = String(invoice.created_at).slice(0, 10);
+  events.push({
+    at: invoice.created_at,
+    day: false,
+    kind: "raised",
+    text: `Raised for ${money(invoice.total_due)}${invoice.issued_on && invoice.issued_on !== createdDay ? `, dated ${dayLabel(invoice.issued_on)}` : ""}`,
+    by: byField("invoice raised"),
+    note: null,
+  });
+  let paidSoFar = 0;
+  let paidOffOn: string | null = null;
+  for (const p of pays) {
+    paidSoFar += Number(p.amount);
+    events.push({
+      at: p.created_at,
+      day: false,
+      kind: "payment",
+      text: `Payment of ${money(p.amount)} recorded, received ${dayLabel(p.received_on)}${p.method ? ` by ${p.method.toLowerCase()}` : ""}${p.reference ? `, ref ${p.reference}` : ""}`,
+      by: byField("payment recorded", (e) => e.old_value === p.id),
+      note: null,
+    });
+    if (!paidOffOn && paidSoFar >= Number(invoice.total_due) - 0.004 && !invoice.cancelled_at) {
+      paidOffOn = p.received_on;
+      events.push({ at: p.created_at, day: false, kind: "paid", text: `Paid in full on ${dayLabel(p.received_on)}`, by: null, note: null });
+    }
+  }
+  const todayIso = today(ctx.timeZone);
+  if (invoice.due_on && invoice.due_on < todayIso && !invoice.cancelled_at && (!paidOffOn || paidOffOn > invoice.due_on)) {
+    const owedThen = Number(invoice.total_due) - pays.filter((p) => p.received_on <= invoice.due_on).reduce((s, p) => s + Number(p.amount), 0);
+    events.push({ at: invoice.due_on, day: true, kind: "due", text: `Fell due with ${money(owedThen)} unpaid`, by: null, note: null });
+  }
+  for (const e of audit.filter((x) => x.field === "payment removed")) {
+    events.push({ at: e.edited_at, day: false, kind: "removed", text: `Payment removed: ${(e.old_value ?? "a payment").replace(/\d{4}-\d{2}-\d{2}/g, (d: string) => dayLabel(d))}`, by: e.edited_by_email, note: e.new_value });
+  }
+  if (invoice.cancelled_at) {
+    events.push({ at: invoice.cancelled_at, day: false, kind: "cancelled", text: "Cancelled", by: byField("invoice cancelled"), note: invoice.cancel_reason ?? null });
+  }
+  // A calendar day sorts at its start, ahead of what happened during it.
+  const key = (e: HistoryEvent) => (e.day ? `${e.at}T00:00:00` : e.at);
+  events.sort((a, b) => key(a).localeCompare(key(b)));
+
   return NextResponse.json({
     invoice,
     lines: sortedLines,
     trips,
     payments: payments.data ?? [],
     // Payments removed by remove_payment(): what it was, then the reason.
+    history: events,
     removedPayments: history.entries
       .filter((e) => e.field === "payment removed")
       .map((e) => ({ payment: e.old_value, reason: e.new_value, by: e.edited_by_email, at: e.edited_at })),

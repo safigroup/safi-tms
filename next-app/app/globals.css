@@ -7989,11 +7989,58 @@ td.bl-neg .rec-num {
   background: var(--pill-bad-bg)
 }
 
-.bl-removed {
-  margin-top: 10px;
+/* an invoice's history, oldest first, on a line with a dot per event */
+.bl-hist {
+  margin: 0;
+  padding: 0 0 0 16px;
+  list-style: none;
+  border-left: 2px solid var(--rule)
+}
+
+.bl-hist li {
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: 6px
+  gap: 1px;
+  padding: 0 0 12px 4px
+}
+
+.bl-hist li:last-child {
+  padding-bottom: 0
+}
+
+.bl-hist li::before {
+  content: "";
+  position: absolute;
+  left: -22px;
+  top: 4px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--ink-soft);
+  box-shadow: 0 0 0 2px var(--card)
+}
+
+.bl-hist li.k-payment::before {
+  background: var(--stamp)
+}
+
+.bl-hist li.k-paid::before {
+  background: var(--settled)
+}
+
+.bl-hist li:is(.k-due, .k-removed, .k-cancelled)::before {
+  background: var(--alert)
+}
+
+.bl-hist-when {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--ink-soft)
+}
+
+.bl-hist-what {
+  font-size: 14px
 }
 
 .bl-cancel {

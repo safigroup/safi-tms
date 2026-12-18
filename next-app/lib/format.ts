@@ -19,6 +19,27 @@ export const num = (n: number | string | null | undefined) =>
 
 export const lab = (s: string | null | undefined) => String(s || "").replace(/_/g, " ");
 
+// A truck as invoices and Billing name it: its plate, with the company's
+// own name for it (the fleet number, its alias) in brackets --
+// "T 123 ABC (DH-05)". Either alone when the other is missing.
+export function truckName(horseReg: string | null | undefined, fleetNo: string | null | undefined) {
+  const plate = (horseReg ?? "").trim();
+  const alias = (fleetNo ?? "").trim();
+  if (plate && alias && plate.toLowerCase() !== alias.toLowerCase()) return `${plate} (${alias})`;
+  return plate || alias;
+}
+
+// What went on a trip, on one line for Billing's lists: "T 123 ABC (DH-05)
+// · trailer T 456 DEF · driver Joseph Mulenga". The trailer is the trip's
+// own (recorded when it started loading); empty parts are left out.
+export function rigLine(t: { horse_reg?: string | null; fleet_no?: string | null; trailer_reg?: string | null; driver?: string | null }) {
+  return [
+    truckName(t.horse_reg, t.fleet_no),
+    t.trailer_reg ? `trailer ${t.trailer_reg}` : null,
+    t.driver ? `driver ${t.driver}` : null,
+  ].filter(Boolean).join(" · ");
+}
+
 // The calendar date of a moment in a time zone, as YYYY-MM-DD. Calendar
 // dates -- today, the day a trip was delivered -- are the company's: pass
 // useCompanyTimeZone() in the browser, ctx.timeZone on the server. Never

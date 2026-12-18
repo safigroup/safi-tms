@@ -11,7 +11,9 @@ type LineTrip = {
   route: string;
   fleet_no: string | null;
   horse_reg: string | null;
+  // The trailer that went on the trip (recorded when it started loading).
   trailer_reg: string | null;
+  driver: string | null;
   commodity: string | null;
   container_no: string | null;
   actual_load_date: string | null;
@@ -95,7 +97,7 @@ export async function GET(
     const [board, earlier, stageLines] = await Promise.all([
       ctx.admin
         .from("trip_board")
-        .select("trip_id, trip_no, origin, destination, route, fleet_no, horse_reg, trailer_reg, commodity, container_no, actual_load_date, actual_delivery_at, revenue_usd")
+        .select("trip_id, trip_no, origin, destination, route, fleet_no, horse_reg, trailer_reg, driver, commodity, container_no, actual_load_date, actual_delivery_at, revenue_usd")
         .eq("org_id", ctx.orgId)
         .in("trip_id", tripIds),
       ctx.admin

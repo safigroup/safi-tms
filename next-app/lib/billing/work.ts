@@ -1,6 +1,7 @@
 import { dayIn, today, truckName } from "@/lib/format";
 import { dayLabel } from "@/lib/reports/periods";
-import type { BoardTrip, BootstrapPayload } from "@/lib/types";
+import type { BoardTrip, BootstrapPayload, TripCharge } from "@/lib/types";
+import { CHARGE_LABEL } from "./charges";
 import { CYCLE_LABEL, periodicByCustomer, periodLabel, periodOf, withAdvance, type PeriodCustomer } from "./periodic";
 
 // Billing -> To invoice: everything still to invoice, in three groups.
@@ -9,11 +10,16 @@ import { CYCLE_LABEL, periodicByCustomer, periodLabel, periodOf, withAdvance, ty
 //            (lib/billing/paymentSchedule.ts), or a customer's month or
 //            half month that has ended (lib/billing/periodic.ts)
 //   waiting  delivered, but what's next needs the POD first
+//   approval extra charges waiting for the customer's OK
 //   coming   nothing to do yet: trips on the road, periods not over
+//
+// Extra charges (trip_charges) once agreed are ready: an Extra charges
+// invoice for the trip, or -- for a customer billed by period, in USD -- on
+// their period's invoice when one is ready.
 //
 // The band's figures add these up, so the two always agree.
 
-export type WorkGroup = "ready" | "waiting" | "coming";
+export type WorkGroup = "ready" | "waiting" | "approval" | "coming";
 
 export type WorkRow = {
   key: string;
@@ -38,8 +44,10 @@ export type WorkRow = {
   due: string[];
   dueTone: "violet" | "blue" | "warn" | "plain";
   amount: number;
+  currency: string;
   // What Raise opens with (RaiseDialog): "t:<trip>", "p:<customer>" (the
-  // period that's ended) or "pc:<customer>" (the current one, early).
+  // period that's ended), "pc:<customer>" (the current one, early) or
+  // "x:<trip>:<currency>" (a trip's agreed extra charges).
   raiseKey: string | null;
   // Where the POD is marked received (the trip's documents).
   podHref: string | null;
@@ -50,6 +58,7 @@ export type BillingWork = {
   rows: WorkRow[];
   ready: WorkRow[];
   waiting: WorkRow[];
+  approval: WorkRow[];
   coming: WorkRow[];
   readyAmount: number;
   waitingAmount: number;
@@ -135,6 +144,7 @@ export function billingWork(data: BootstrapPayload, timeZone: string): BillingWo
         due: raisable.map((m) => m.label),
         dueTone: "violet",
         amount: cents(raisable.reduce((s, m) => s + m.amount_usd, 0)),
+        currency: "USD",
         raiseKey: `t:${t.trip_id}`,
         search,
       });
@@ -152,6 +162,7 @@ export function billingWork(data: BootstrapPayload, timeZone: string): BillingWo
         due: podHeld.map((m) => m.label),
         dueTone: "warn",
         amount: cents(podHeld.reduce((s, m) => s + m.amount_usd, 0)),
+        currency: "USD",
         raiseKey: null,
         podHref: podHref(t.trip_id),
         search,
@@ -170,6 +181,7 @@ export function billingWork(data: BootstrapPayload, timeZone: string): BillingWo
         due: [next.requires_pod ? `${next.label}, with POD` : next.label],
         dueTone: "plain",
         amount: next.amount_usd,
+        currency: "USD",
         raiseKey: null,
         search,
       });
@@ -179,6 +191,20 @@ export function billingWork(data: BootstrapPayload, timeZone: string): BillingWo
   // Customers billed by period: a row for the period that has ended, one per
   // trip waiting on its POD, and the current period so far.
   const periodic = periodicByCustomer(data.periodic, todayIso);
+
+  // Extra charges not invoiced yet, by trip. A customer billed by period
+  // with a period ready takes their agreed USD charges on its invoice
+  // (folded into that row); the rest are invoiced trip by trip.
+  const open = data.charges.filter((ch) => !ch.invoice_id);
+  const customerOf = (ch: TripCharge) => boardById.get(ch.trip_id)?.customer_id ?? "";
+  const periodReady = new Set(periodic.filter((c) => c.duePeriod && c.due.length).map((c) => c.customer_id));
+  const foldsIn = (ch: TripCharge) => !!ch.agreed_at && ch.currency === "USD" && periodReady.has(customerOf(ch));
+  const folded = new Map<string, number>();
+  const foldedCount = new Map<string, number>();
+  for (const ch of open.filter(foldsIn)) {
+    folded.set(customerOf(ch), (folded.get(customerOf(ch)) ?? 0) + Number(ch.amount));
+    foldedCount.set(customerOf(ch), (foldedCount.get(customerOf(ch)) ?? 0) + 1);
+  }
   for (const c of periodic) {
     const advance = withAdvance(billingOf.get(c.customer_id));
     const trucks = (ts: typeof c.trips) => ts.map((t) => boardById.get(t.trip_id));
@@ -196,7 +222,7 @@ export function billingWork(data: BootstrapPayload, timeZone: string): BillingWo
         customer: c.customer,
         title: periodLabel(c.duePeriod.start, c.duePeriod.end),
         mono: false,
-        sub: `${CYCLE_LABEL[c.cycle]} · ${c.due.length} trip${c.due.length === 1 ? "" : "s"}${advance ? " · balances after advances" : ""}`,
+        sub: `${CYCLE_LABEL[c.cycle]} · ${c.due.length} trip${c.due.length === 1 ? "" : "s"}${advance ? " · balances after advances" : ""}${foldedCount.get(c.customer_id) ? ` · ${foldedCount.get(c.customer_id)} extra charge${foldedCount.get(c.customer_id) === 1 ? "" : "s"}` : ""}`,
         truck: few(bs.map((b) => b?.fleet_no || b?.horse_reg), 4) || "—",
         truckSub: few(bs.map((b) => b?.driver), 3),
         when: first === last ? dayLabel(first) : `${dayLabel(first)} – ${dayLabel(last)}`,
@@ -205,7 +231,8 @@ export function billingWork(data: BootstrapPayload, timeZone: string): BillingWo
         deliveredOn: last,
         due: [c.cycle === "monthly" ? "Month ended" : "Period ended"],
         dueTone: "blue",
-        amount: c.dueAmount,
+        amount: cents(c.dueAmount + (folded.get(c.customer_id) ?? 0)),
+        currency: "USD",
         raiseKey: `p:${c.customer_id}`,
         podHref: null,
         search: periodSearch(c.due),
@@ -232,6 +259,7 @@ export function billingWork(data: BootstrapPayload, timeZone: string): BillingWo
         due: [`${CYCLE_LABEL[c.cycle]} invoice`],
         dueTone: "warn",
         amount: t.remaining,
+        currency: "USD",
         raiseKey: null,
         podHref: podHref(t.trip_id),
         search: [c.customer, ...findable(b)].join(" ").toLowerCase(),
@@ -259,9 +287,70 @@ export function billingWork(data: BootstrapPayload, timeZone: string): BillingWo
         due: [`Invoice from ${dayLabel(dayAfter(now.end))}`],
         dueTone: "plain",
         amount: cents(c.current.reduce((s, t) => s + t.remaining, 0)),
+        currency: "USD",
         raiseKey: `pc:${c.customer_id}`,
         podHref: null,
         search: periodSearch(c.current),
+      });
+    }
+  }
+
+  // A trip's extra charges: agreed ones ready to invoice (a row per
+  // currency), and those waiting for the customer's OK.
+  const byTrip = new Map<string, TripCharge[]>();
+  for (const ch of open) byTrip.set(ch.trip_id, [...(byTrip.get(ch.trip_id) ?? []), ch]);
+  for (const [tripId, chs] of byTrip) {
+    const b = boardById.get(tripId);
+    if (!b) continue;
+    const base = {
+      periodic: false,
+      tripId,
+      customerId: b.customer_id,
+      customer: b.customer,
+      title: b.trip_no,
+      mono: true,
+      ...rig(b),
+      deliveredOn: b.actual_delivery_at ? day(b.actual_delivery_at) : null,
+      search: [b.customer, "extra charges", ...findable(b)].join(" ").toLowerCase(),
+    };
+    const kinds = (list: TripCharge[]) => [...new Set(list.map((ch) => CHARGE_LABEL[ch.kind]))];
+    const latest = (list: TripCharge[]) => list.map((ch) => ch.incurred_on ?? ch.created_at.slice(0, 10)).sort().at(-1) ?? "";
+    const agreed = chs.filter((ch) => ch.agreed_at && !foldsIn(ch));
+    for (const cur of [...new Set(agreed.map((ch) => ch.currency))]) {
+      const list = agreed.filter((ch) => ch.currency === cur);
+      rows.push({
+        ...base,
+        key: `x:${tripId}:${cur}`,
+        group: "ready",
+        sub: `Extra charges · ${b.origin} → ${b.destination}`,
+        when: dayLabel(latest(list)),
+        whenSub: `${list.length} agreed`,
+        late: false,
+        due: kinds(list),
+        dueTone: "violet",
+        amount: cents(list.reduce((s, ch) => s + Number(ch.amount), 0)),
+        currency: cur,
+        raiseKey: `x:${tripId}:${cur}`,
+        podHref: null,
+      });
+    }
+    const pending = chs.filter((ch) => !ch.agreed_at);
+    if (pending.length) {
+      const curs = [...new Set(pending.map((ch) => ch.currency))];
+      rows.push({
+        ...base,
+        key: `o:${tripId}`,
+        group: "approval",
+        sub: `Extra charges · ${b.origin} → ${b.destination}`,
+        when: dayLabel(latest(pending)),
+        whenSub: `${pending.length} waiting`,
+        late: false,
+        due: kinds(pending),
+        dueTone: "warn",
+        amount: cents(pending.filter((ch) => ch.currency === curs[0]).reduce((s, ch) => s + Number(ch.amount), 0)),
+        currency: curs[0],
+        raiseKey: null,
+        podHref: `/docket?trip=${tripId}&tab=charges`,
       });
     }
   }
@@ -271,13 +360,17 @@ export function billingWork(data: BootstrapPayload, timeZone: string): BillingWo
     .filter((r) => r.group === "waiting")
     // Longest without its POD first.
     .sort((a, b) => (a.deliveredOn ?? "").localeCompare(b.deliveredOn ?? ""));
+  const approval = rows.filter((r) => r.group === "approval");
   const coming = rows.filter((r) => r.group === "coming");
   return {
     rows,
     ready,
     waiting,
+    approval,
     coming,
-    readyAmount: cents(ready.reduce((s, r) => s + r.amount, 0)),
+    // In USD (the band's figures); an extra charge in another currency is
+    // left out of the sum.
+    readyAmount: cents(ready.filter((r) => r.currency === "USD").reduce((s, r) => s + r.amount, 0)),
     waitingAmount: cents(waiting.reduce((s, r) => s + r.amount, 0)),
     periodic,
   };

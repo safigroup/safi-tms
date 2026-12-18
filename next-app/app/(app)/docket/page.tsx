@@ -11,7 +11,8 @@ import { saveCostDraft, loadCostDraft, clearCostDraft, type CostDraft } from "@/
 import { LoadingRows, PageLoading } from "@/lib/components/Loading";
 import { TripLedgerBody } from "@/lib/components/TripLedgerBody";
 import type { PrintLang } from "@/lib/print/translations";
-import type { AuditLogEntry, BootstrapPayload, BoardTrip, FxRate, TripAllocation, TripCost, TripDocument, TripEvent } from "@/lib/types";
+import type { AuditLogEntry, BootstrapPayload, BoardTrip, FxRate, TripAllocation, TripCharge, TripCost, TripDocument, TripEvent } from "@/lib/types";
+import { ChargesTab } from "./charges";
 import { costsByCategory, costsByDay, costsByLeg, type LegGroup } from "@/lib/trips/legs";
 import { RecallPanel } from "./recall";
 import { buildTripStatement } from "@/lib/tripStatement";
@@ -48,6 +49,8 @@ const emptyDraft = (timeZone: string): CostDraft => ({ cat: CATS[0], amt: "", cu
 // UI convenience only (hides actions a role can't use), the route handlers
 // are the real check.
 const CAN_MANAGE_TRIPS = ["owner", "admin", "ops"];
+// lib/auth/permissions.ts's CAN_RECORD_CHARGES: extra charges, and the customer's OK.
+const CAN_RECORD_CHARGES = ["owner", "admin", "ops", "finance"];
 const CAN_OVERRIDE_RECORDS = ["owner", "admin"];
 
 type CostView = "latest" | "day" | "route" | "category";
@@ -127,8 +130,13 @@ export default function DocketPage() {
   const [costs, setCosts] = useState<TripCost[]>([]);
   const [allocations, setAllocations] = useState<TripAllocation[]>([]);
   const [documents, setDocuments] = useState<TripDocument[]>([]);
-  // A link can open a trip's documents (?tab=docs): Billing's "Add POD".
-  const [tab, setTab] = useState<"costs" | "docs">(() => (searchParams.get("tab") === "docs" ? "docs" : "costs"));
+  // A link can open a trip's documents (?tab=docs: Billing's "Add POD") or
+  // its extra charges (?tab=charges).
+  const [tab, setTab] = useState<"costs" | "charges" | "docs">(() => {
+    const t = searchParams.get("tab");
+    return t === "docs" || t === "charges" ? t : "costs";
+  });
+  const [charges, setCharges] = useState<TripCharge[]>([]);
   // How the costs are listed: as logged (newest first), by day, or by
   // where on the route they were paid. Remembered in this browser.
   const [costView, setCostView] = useState<CostView>(() => {
@@ -249,6 +257,7 @@ export default function DocketPage() {
     setCosts(body.costs ?? []);
     setAllocations(body.allocations ?? []);
     setDocuments(body.documents ?? []);
+    setCharges(body.charges ?? []);
     setSelectedCostIds(new Set());
   }
 
@@ -521,6 +530,9 @@ export default function DocketPage() {
           <button className={tab === "costs" ? "on" : ""} onClick={() => setTab("costs")}>
             Costs {costs.length ? <span className="c">({costs.length})</span> : null}
           </button>
+          <button className={tab === "charges" ? "on" : ""} onClick={() => setTab("charges")}>
+            Extra charges {charges.filter((c) => !c.agreed_at && !c.invoice_id).length ? <span className="badge">{charges.filter((c) => !c.agreed_at && !c.invoice_id).length}</span> : charges.length ? <span className="c">({charges.length})</span> : null}
+          </button>
           <button className={tab === "docs" ? "on" : ""} onClick={() => setTab("docs")}>
             Documents {documents.filter((d) => d.status === "pending").length ? <span className="badge">{documents.filter((d) => d.status === "pending").length}</span> : null}
           </button>
@@ -640,6 +652,15 @@ export default function DocketPage() {
           ) : null}
           </>
           )
+        ) : tab === "charges" ? (
+          <ChargesTab
+            trip={trip}
+            charges={charges}
+            costs={costs}
+            currencies={curOpts}
+            canWrite={CAN_RECORD_CHARGES.includes(data.role)}
+            onChanged={async () => { if (tripId) { await loadDetail(tripId); await loadBootstrap(); } }}
+          />
         ) : (
           <DocsTab
             trip={trip}

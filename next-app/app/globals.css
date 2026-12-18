@@ -8208,3 +8208,197 @@ td.bl-neg .rec-num {
 :is(#sheet, .lh-preview) .st-ages div.st-total span {
   color: var(--doc-on, #fff)
 }
+
+/* Cost docket -> Extra charges (app/(app)/docket/charges.tsx) */
+.xc {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px 18px 20px
+}
+
+.xc-sum {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px
+}
+
+.xc-sum div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--field-bg)
+}
+
+.xc-sum .k {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--ink-soft)
+}
+
+.xc-sum .v {
+  font-family: var(--mono);
+  font-size: 14px;
+  font-weight: 600
+}
+
+.xc-sum .v.warn {
+  color: var(--waiting)
+}
+
+.xc-sum .v.pos {
+  color: var(--settled)
+}
+
+.xc-hint {
+  margin: 0
+}
+
+.xc-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--rule-soft)
+}
+
+.xc-row {
+  display: flex;
+  gap: 14px;
+  justify-content: space-between;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--rule-soft)
+}
+
+.xc-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px
+}
+
+.xc-what {
+  font-size: 14px;
+  overflow-wrap: anywhere
+}
+
+.xc-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px
+}
+
+.xc-side {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px
+}
+
+.xc-amt {
+  font-family: var(--mono);
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap
+}
+
+.xc-acts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px
+}
+
+.xc-agree {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 10px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--field-bg)
+}
+
+.xc-agree label {
+  font-size: 13px;
+  font-weight: 600
+}
+
+.xc-agree .xc-acts {
+  justify-content: flex-start
+}
+
+.xc-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--rule)
+}
+
+.xc-form h3 {
+  margin: 0;
+  font-family: var(--cond);
+  font-weight: 700;
+  font-size: 16px
+}
+
+.xc-form .field {
+  margin: 0
+}
+
+.xc-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  font-size: 14px
+}
+
+.xc-check input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--stamp)
+}
+
+@media(max-width:640px) {
+  .xc-sum {
+    grid-template-columns: minmax(0, 1fr)
+  }
+
+  .xc-row {
+    flex-direction: column
+  }
+
+  .xc-side {
+    align-items: flex-start
+  }
+
+  .xc-acts {
+    justify-content: flex-start
+  }
+}
+
+/* an extra charge on a monthly invoice: its own row under the trips */
+:is(#sheet, .lh-preview) table.month-lines tr.inv-extra td {
+  background: #FAFBFC
+}
+
+.bl-agree {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 24px
+}
+
+.bl-agree .field {
+  margin: 0
+}

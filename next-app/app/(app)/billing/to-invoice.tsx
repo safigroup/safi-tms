@@ -17,7 +17,8 @@ import {
   type PeriodTrip,
 } from "@/lib/billing/periodic";
 import type { BillingWork, WorkRow } from "@/lib/billing/work";
-import type { BootstrapPayload } from "@/lib/types";
+import { CHARGE_LABEL, chargeLineText } from "@/lib/billing/charges";
+import type { BootstrapPayload, TripCharge } from "@/lib/types";
 import { BillDialog } from "./dialog";
 import { InvoicePreview, type InvoiceDetail, type LineTrip, type TripStage } from "./document";
 
@@ -34,7 +35,20 @@ function addDays(day: string, n: number) {
 
 type Kind = "all" | "trip" | "period";
 
-export function ToInvoiceTab({ work, canWrite, onRaise }: { work: BillingWork; canWrite: boolean; onRaise: (keys: string[]) => void }) {
+export function ToInvoiceTab({
+  work,
+  canWrite,
+  canAgree,
+  onRaise,
+  onAgree,
+}: {
+  work: BillingWork;
+  canWrite: boolean;
+  // Who can record the customer's OK for extra charges (CAN_RECORD_CHARGES).
+  canAgree: boolean;
+  onRaise: (keys: string[]) => void;
+  onAgree: (tripId: string) => void;
+}) {
   const [q, setQ] = useState("");
   const [kind, setKind] = useState<Kind>("all");
   const [ticked, setTicked] = useState<Set<string>>(new Set());
@@ -43,9 +57,11 @@ export function ToInvoiceTab({ work, canWrite, onRaise }: { work: BillingWork; c
   const match = (r: WorkRow) => (kind === "all" || (kind === "period") === r.periodic) && (!needle || r.search.includes(needle));
   const ready = work.ready.filter(match);
   const waiting = work.waiting.filter(match);
+  const approval = work.approval.filter(match);
   const coming = work.coming.filter(match);
   const tickedRows = work.ready.filter((r) => ticked.has(r.key) && r.raiseKey);
-  const tickedAmount = cents(tickedRows.reduce((s, r) => s + r.amount, 0));
+  // In USD; extra charges in another currency are named on their own rows.
+  const tickedAmount = cents(tickedRows.filter((r) => r.currency === "USD").reduce((s, r) => s + r.amount, 0));
   const allTicked = ready.length > 0 && ready.every((r) => ticked.has(r.key));
 
   function tick(key: string) {
@@ -124,6 +140,28 @@ export function ToInvoiceTab({ work, canWrite, onRaise }: { work: BillingWork; c
             dueLabel="Then due"
             empty=""
             action={(r) => (r.podHref ? <Link className="rec-edit bl-pod" href={r.podHref} onClick={(e) => e.stopPropagation()}>Add POD</Link> : null)}
+          />
+        </section>
+      ) : null}
+
+      {approval.length ? (
+        <section className="panel bl-panel" aria-labelledby="blApproval">
+          <div className="rec-tools">
+            <h2 id="blApproval" className="bl-h">Waiting for the customer&apos;s OK</h2>
+            <span className="bl-note">Extra charges not in the agreed freight. Once the customer agrees, they move to Ready now.</span>
+          </div>
+          <WorkTable
+            rows={approval}
+            whenLabel="Recorded"
+            dueLabel="Charges"
+            empty=""
+            action={(r) =>
+              canAgree && r.tripId ? (
+                <button type="button" className="rec-edit" onClick={(e) => { e.stopPropagation(); onAgree(r.tripId!); }}>Customer agreed</button>
+              ) : r.podHref ? (
+                <Link className="rec-edit" href={r.podHref} onClick={(e) => e.stopPropagation()}>Open</Link>
+              ) : null
+            }
           />
         </section>
       ) : null}
@@ -218,7 +256,7 @@ function WorkTable({
                     {r.due.map((d) => <span key={d} className={"pill " + (r.dueTone === "plain" ? "bl-plain" : r.dueTone === "blue" ? "bl-blue" : r.dueTone)}>{d}</span>)}
                   </div>
                 </td>
-                <td data-label="Amount" style={{ textAlign: "right" }}><span className="rec-num">{m2(r.amount)}</span></td>
+                <td data-label="Amount" style={{ textAlign: "right" }}><span className="rec-num">{m2(r.amount, r.currency)}</span></td>
                 <td className="rec-act">{action(r)}</td>
               </tr>
             ))
@@ -237,8 +275,11 @@ function WorkTable({
 // a trip's stage, /api/invoices/period for a customer's month or half month).
 
 type TripDraft = { key: string; kind: "trip"; tripId: string; seq: number; on: boolean; issuedOn: string };
-type PeriodDraft = { key: string; kind: "period"; customerId: string; start: string; off: string[]; on: boolean; issuedOn: string | null };
-type Draft = TripDraft | PeriodDraft;
+// A customer's period; chargeOff: their agreed extra charges left off it.
+type PeriodDraft = { key: string; kind: "period"; customerId: string; start: string; off: string[]; chargeOff: string[]; on: boolean; issuedOn: string | null };
+// A trip's agreed extra charges in one currency; off: those left off.
+type ChargesDraft = { key: string; kind: "charges"; tripId: string; currency: string; off: string[]; on: boolean; issuedOn: string };
+type Draft = TripDraft | PeriodDraft | ChargesDraft;
 
 function makeDrafts(keys: string[], data: BootstrapPayload, periodic: PeriodCustomer[], todayIso: string): Draft[] {
   const out: Draft[] = [];
@@ -255,7 +296,11 @@ function makeDrafts(keys: string[], data: BootstrapPayload, periodic: PeriodCust
       const c = periodic.find((x) => x.customer_id === id);
       if (!c || out.some((d) => d.kind === "period" && d.customerId === id)) continue;
       const start = kind === "p" ? defaultPeriod(c, todayIso).start : periodOf(todayIso, c.cycle).start;
-      out.push({ key: `p:${id}`, kind: "period", customerId: id, start, off: [], on: true, issuedOn: null });
+      out.push({ key: `p:${id}`, kind: "period", customerId: id, start, off: [], chargeOff: [], on: true, issuedOn: null });
+    } else if (kind === "x") {
+      // "x:<trip>:<currency>"
+      const cut = id.lastIndexOf(":");
+      out.push({ key: k, kind: "charges", tripId: id.slice(0, cut), currency: id.slice(cut + 1), off: [], on: true, issuedOn: todayIso });
     }
   }
   return out;
@@ -291,6 +336,7 @@ type Resolved = {
   customer: string;
   what: string;
   amount: number;
+  currency: string;
   issued: string;
   // Why it can't be raised as it stands.
   problem: string | null;
@@ -329,7 +375,12 @@ export function RaiseDialog({
   const firstCustomer = (() => {
     const d = drafts[0];
     if (!d) return null;
-    const cid = d.kind === "trip" ? data.billable.find((t) => t.trip_id === d.tripId)?.customer_id : d.customerId;
+    const cid =
+      d.kind === "trip"
+        ? data.billable.find((t) => t.trip_id === d.tripId)?.customer_id
+        : d.kind === "charges"
+          ? boardById.get(d.tripId)?.customer_id
+          : d.customerId;
     return cid ? customerById.get(cid) : null;
   })();
   const [lang, setLang] = useState<PrintLang>(firstCustomer?.country === "CD" ? "fr" : "en");
@@ -354,13 +405,13 @@ export function RaiseDialog({
       account,
     };
   };
-  const invoiceHead = (customerId: string, type: string, amount: number, issued: string, period: { start: string; end: string } | null): InvoiceDetail["invoice"] => {
+  const invoiceHead = (customerId: string, type: string, amount: number, issued: string, period: { start: string; end: string } | null, currency = "USD"): InvoiceDetail["invoice"] => {
     const c = customerById.get(customerId);
     return {
       id: "",
       invoice_no: tr(lang, "number_on_raising"),
       invoice_type: type,
-      currency: "USD",
+      currency,
       subtotal: amount,
       total_due: amount,
       issued_on: issued,
@@ -370,6 +421,21 @@ export function RaiseDialog({
       customers: c ? { name: c.name, country: c.country, tpin: c.tpin ?? null, contact_email: c.contact_email ?? null, payment_terms: c.payment_terms ?? null } : null,
     };
   };
+
+  // A trip's agreed extra charges in a draft's currency, and a customer's
+  // agreed USD ones (for their period's invoice), not invoiced yet.
+  const chargesFor = (d: ChargesDraft) => data.charges.filter((ch) => ch.trip_id === d.tripId && ch.agreed_at && !ch.invoice_id && ch.currency === d.currency);
+  const periodCharges = (customerId: string) =>
+    data.charges.filter((ch) => ch.agreed_at && !ch.invoice_id && ch.currency === "USD" && boardById.get(ch.trip_id)?.customer_id === customerId);
+  const chargeLine = (ch: TripCharge) => ({
+    trip_id: null,
+    charge_id: ch.id,
+    charge_trip_id: ch.trip_id,
+    description: chargeLineText(ch, boardById.get(ch.trip_id)?.trip_no ?? ""),
+    quantity: Number(ch.quantity),
+    unit_price: Number(ch.unit_price),
+    line_total: Number(ch.amount),
+  });
 
   // Each draft as it stands now: from the shared data, so after a refresh a
   // stage already raised drops out.
@@ -406,6 +472,7 @@ export function RaiseDialog({
           customer: trip.customer,
           what: `${m.label}${b ? ` · ${b.fleet_no || b.horse_reg || ""}` : ""}`,
           amount: m.amount_usd,
+          currency: "USD",
           issued: d.issuedOn,
           problem: !m.raisable ? "This stage can't be invoiced yet." : !d.issuedOn ? "Pick the issue date." : null,
           detail: {
@@ -417,23 +484,58 @@ export function RaiseDialog({
           },
         };
       }
+      if (d.kind === "charges") {
+        const b = boardById.get(d.tripId);
+        const chs = chargesFor(d);
+        if (!b || !chs.length) return null;
+        const ticked = chs.filter((ch) => !d.off.includes(ch.id));
+        const amount = cents(ticked.reduce((s, ch) => s + Number(ch.amount), 0));
+        return {
+          d,
+          title: b.trip_no,
+          customer: b.customer,
+          what: `Extra charges · ${ticked.length}`,
+          amount,
+          currency: d.currency,
+          issued: d.issuedOn,
+          problem: !ticked.length ? "Tick at least one extra charge." : !d.issuedOn ? "Pick the issue date." : null,
+          detail: {
+            invoice: invoiceHead(b.customer_id, "extra_charges", amount, d.issuedOn, null, d.currency),
+            lines: ticked.map(chargeLine),
+            trips: { [d.tripId]: lineTrip(d.tripId, 0, [], Number(b.revenue_usd)) },
+            payments: [],
+            removedPayments: [],
+          },
+        };
+      }
       const c = periodic.find((x) => x.customer_id === d.customerId);
       if (!c) return null;
       const v = periodView(c, d.start, d.off, todayIso);
       const issued = d.issuedOn ?? v.suggested;
       const byDelivery = v.ticked.slice().sort((a, b) => a.delivered_on.localeCompare(b.delivered_on));
+      // The customer's agreed extra charges (in USD) go on it too.
+      const extras = periodCharges(c.customer_id).filter((ch) => !d.chargeOff.includes(ch.id));
+      const total = cents(v.total + extras.reduce((s, ch) => s + Number(ch.amount), 0));
+      const chargeTrips = extras.map((ch) => ch.trip_id).filter((id) => !byDelivery.some((t) => t.trip_id === id));
       return {
         d,
         title: v.label,
         customer: c.customer,
-        what: `${CYCLE_LABEL[c.cycle]} · ${v.ticked.length} trip${v.ticked.length === 1 ? "" : "s"}`,
-        amount: v.total,
+        what: `${CYCLE_LABEL[c.cycle]} · ${v.ticked.length} trip${v.ticked.length === 1 ? "" : "s"}${extras.length ? ` · ${extras.length} extra charge${extras.length === 1 ? "" : "s"}` : ""}`,
+        amount: total,
+        currency: "USD",
         issued,
         problem: !v.ticked.length ? "Tick at least one trip." : !issued ? "Pick the issue date." : null,
         detail: {
-          invoice: invoiceHead(c.customer_id, c.cycle, v.total, issued, v.period),
-          lines: byDelivery.map((t) => ({ trip_id: t.trip_id, description: boardById.get(t.trip_id)?.trip_no ?? "", quantity: 1, unit_price: t.remaining, line_total: t.remaining })),
-          trips: Object.fromEntries(byDelivery.map((t) => [t.trip_id, lineTrip(t.trip_id, t.invoiced, [], t.revenue)])),
+          invoice: invoiceHead(c.customer_id, c.cycle, total, issued, v.period),
+          lines: [
+            ...byDelivery.map((t) => ({ trip_id: t.trip_id, description: boardById.get(t.trip_id)?.trip_no ?? "", quantity: 1, unit_price: t.remaining, line_total: t.remaining })),
+            ...extras.map(chargeLine),
+          ],
+          trips: Object.fromEntries([
+            ...byDelivery.map((t) => [t.trip_id, lineTrip(t.trip_id, t.invoiced, [], t.revenue)] as const),
+            ...chargeTrips.map((id) => [id, lineTrip(id, 0, [], Number(boardById.get(id)?.revenue_usd ?? 0))] as const),
+          ]),
           payments: [],
           removedPayments: [],
         },
@@ -444,9 +546,11 @@ export function RaiseDialog({
   const sel = resolved.find((r) => r.d.key === selKey) ?? resolved[0] ?? null;
   const going = resolved.filter((r) => r.d.on);
   const blocked = going.find((r) => r.problem);
-  const total = cents(going.reduce((s, r) => s + r.amount, 0));
+  const totals = new Map<string, number>();
+  for (const r of going) totals.set(r.currency, cents((totals.get(r.currency) ?? 0) + r.amount));
+  const totalText = [...totals.entries()].map(([c, v]) => m2(v, c)).join(" + ") || m2(0);
 
-  function update(key: string, change: Partial<TripDraft> | Partial<PeriodDraft>) {
+  function update(key: string, change: Partial<TripDraft> | Partial<PeriodDraft> | Partial<ChargesDraft>) {
     setDrafts((ds) => ds.map((d) => (d.key === key ? ({ ...d, ...change } as Draft) : d)));
   }
 
@@ -475,18 +579,20 @@ export function RaiseDialog({
     const ids: string[] = [];
     try {
       for (const r of going) {
+        const post = (url: string, body: unknown) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        const chargeIds = r.detail.lines.map((l) => l.charge_id).filter((x): x is string => !!x);
         const res =
           r.d.kind === "trip"
-            ? await fetch("/api/invoices/raise", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ tripId: r.d.tripId, seq: r.d.seq, issuedOn: r.issued }),
-              })
-            : await fetch("/api/invoices/period", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ customerId: r.d.customerId, periodStart: r.d.start, tripIds: r.detail.lines.map((l) => l.trip_id), issuedOn: r.issued }),
-              });
+            ? await post("/api/invoices/raise", { tripId: r.d.tripId, seq: r.d.seq, issuedOn: r.issued })
+            : r.d.kind === "charges"
+              ? await post("/api/invoices/charges", { tripId: r.d.tripId, chargeIds, issuedOn: r.issued })
+              : await post("/api/invoices/period", {
+                  customerId: r.d.customerId,
+                  periodStart: r.d.start,
+                  tripIds: r.detail.lines.map((l) => l.trip_id).filter((x): x is string => !!x),
+                  chargeIds,
+                  issuedOn: r.issued,
+                });
         const body = await res.json().catch(() => ({}));
         if (!res.ok) {
           setNote(`${ids.length ? `Raised ${ids.length}, then stopped. ` : ""}${r.title} (${r.customer}): ${body.error || res.statusText}`);
@@ -505,6 +611,44 @@ export function RaiseDialog({
       setBusy(false);
     }
   }
+
+  // Extra charges to tick, for a charges draft or a period's.
+  const chargeTicks = (list: TripCharge[], off: string[], toggle: (id: string, on: boolean) => void) => (
+    <div className="bl-ptrips" role="group" aria-label="Extra charges on the invoice">
+      {list.map((ch) => {
+        const on = !off.includes(ch.id);
+        const b = boardById.get(ch.trip_id);
+        return (
+          <label key={ch.id} className="bl-ptrip">
+            <input type="checkbox" checked={on} disabled={busy} onChange={() => toggle(ch.id, !on)} />
+            <span>
+              <span>{CHARGE_LABEL[ch.kind]}{ch.description ? `: ${ch.description}` : ""}</span>
+              <span className="rec-b">{[b?.trip_no, ch.place, ch.incurred_on ? dayLabel(ch.incurred_on) : null, ch.agreed_ref ? `OK: ${ch.agreed_ref}` : null].filter(Boolean).join(" · ")}</span>
+            </span>
+            <span className="rec-num">{m2(ch.amount, ch.currency)}</span>
+          </label>
+        );
+      })}
+    </div>
+  );
+
+  const chargesSide = (() => {
+    if (!sel || sel.d.kind !== "charges") return null;
+    const d = sel.d;
+    return (
+      <>
+        <div className="field">
+          <span className="bl-label">Extra charges, agreed with the customer</span>
+          {chargeTicks(chargesFor(d), d.off, (id, on) => update(d.key, { off: on ? d.off.filter((x) => x !== id) : [...d.off, id] }))}
+        </div>
+        <div className="field">
+          <label htmlFor="blIssuedX">Issue date</label>
+          <input id="blIssuedX" type="date" max={todayIso} value={sel.issued} disabled={busy} onChange={(e) => update(d.key, { issuedOn: e.target.value })} />
+          <div className="hint">Due {sel.issued ? dayLabel(sel.detail.invoice.due_on) : "—"}. An invoice of its own, for these charges only.</div>
+        </div>
+      </>
+    );
+  })();
 
   const periodSide = (() => {
     if (!sel || sel.d.kind !== "period") return null;
@@ -551,6 +695,12 @@ export function RaiseDialog({
           {!v.ready.length && !v.waiting.length ? <div className="hint">Nothing delivered up to {v.label} is left to invoice.</div> : null}
         </div>
         {v.later.length ? <div className="hint">{v.later.length} trip{v.later.length === 1 ? "" : "s"} delivered after {v.label} go on a later invoice.</div> : null}
+        {periodCharges(c.customer_id).length ? (
+          <div className="field">
+            <span className="bl-label">Extra charges, agreed with the customer</span>
+            {chargeTicks(periodCharges(c.customer_id), d.chargeOff, (id, on) => update(d.key, { chargeOff: on ? d.chargeOff.filter((x) => x !== id) : [...d.chargeOff, id] }))}
+          </div>
+        ) : null}
         <div className="field">
           <label htmlFor="blIssued">Issue date</label>
           <input id="blIssued" type="date" max={todayIso} min={v.latestPod ?? undefined} value={sel.issued} disabled={busy} onChange={(e) => update(d.key, { issuedOn: e.target.value || null })} />
@@ -574,7 +724,7 @@ export function RaiseDialog({
   return (
     <BillDialog
       kicker="Billing · to invoice"
-      title={resolved.length ? `Raise ${going.length} invoice${going.length === 1 ? "" : "s"} · ${m2(total)}` : "Nothing left to raise"}
+      title={resolved.length ? `Raise ${going.length} invoice${going.length === 1 ? "" : "s"} · ${totalText}` : "Nothing left to raise"}
       busy={busy}
       onClose={onClose}
       foot={
@@ -585,7 +735,7 @@ export function RaiseDialog({
           <div className="rec-btns">
             <button type="button" className="rec-btn" disabled={busy} onClick={onClose}>Cancel</button>
             <button type="button" className="rec-btn main" disabled={busy || !going.length || !!blocked} onClick={raiseAll}>
-              {busy ? "Raising…" : going.length ? `Raise ${going.length === 1 ? "invoice" : `${going.length} invoices`} · ${m2(total)}` : "Raise"}
+              {busy ? "Raising…" : going.length ? `Raise ${going.length === 1 ? "invoice" : `${going.length} invoices`} · ${totalText}` : "Raise"}
             </button>
           </div>
         </>
@@ -602,7 +752,7 @@ export function RaiseDialog({
                     <span className="bl-mono">{r.title}</span>
                     <span className="bl-draft-c">{r.customer}</span>
                     <span className="rec-b">{r.what}</span>
-                    <span className="rec-num">{m2(r.amount)}</span>
+                    <span className="rec-num">{m2(r.amount, r.currency)}</span>
                   </button>
                 </div>
               ))}
@@ -618,7 +768,7 @@ export function RaiseDialog({
                   <div className="rec-a">{sel.customer}</div>
                   <div className="rec-b">{sel.title} · {sel.what}</div>
                 </div>
-                {periodSide ?? tripSide}
+                {periodSide ?? chargesSide ?? tripSide}
               </>
             ) : null}
             <div className="field">
@@ -633,6 +783,111 @@ export function RaiseDialog({
         </div>
       ) : (
         <div className="bl-none">Nothing here is left to raise: it may have been invoiced already. Close this to see the list as it is now.</div>
+      )}
+    </BillDialog>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// The customer's OK for a trip's extra charges (PATCH /api/trip-charges/[id]
+// with agreed: true), from Billing -> To invoice. Changing a charge stays on
+// the trip's Cost docket.
+
+export function AgreeDialog({
+  tripId,
+  data,
+  onClose,
+  onChanged,
+}: {
+  tripId: string;
+  data: BootstrapPayload;
+  onClose: () => void;
+  onChanged: () => Promise<void>;
+}) {
+  const b = data.board.find((x) => x.trip_id === tripId);
+  const pending = data.charges.filter((ch) => ch.trip_id === tripId && !ch.agreed_at && !ch.invoice_id);
+  const [off, setOff] = useState<string[]>([]);
+  const [ref, setRef] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const ticked = pending.filter((ch) => !off.includes(ch.id));
+  const totals = new Map<string, number>();
+  for (const ch of ticked) totals.set(ch.currency, cents((totals.get(ch.currency) ?? 0) + Number(ch.amount)));
+  const totalText = [...totals.entries()].map(([c, v]) => m2(v, c)).join(" + ");
+
+  async function agree() {
+    if (!ticked.length) return;
+    setBusy(true);
+    setNote(null);
+    try {
+      for (const ch of ticked) {
+        const res = await fetch(`/api/trip-charges/${ch.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ agreed: true, agreedRef: ref }),
+        });
+        if (!res.ok) {
+          const body = await res.json().catch(() => ({}));
+          setNote(`${CHARGE_LABEL[ch.kind]}: ${body.error || res.statusText}`);
+          await onChanged();
+          return;
+        }
+      }
+      toast.success(ticked.length === 1 ? "Marked agreed: ready to invoice" : `${ticked.length} marked agreed: ready to invoice`);
+      await onChanged();
+      onClose();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <BillDialog
+      kicker={`Extra charges · ${b?.trip_no ?? ""}`}
+      title={`${b?.customer ?? "The customer"} agreed`}
+      sub={b ? `${b.origin} → ${b.destination}` : undefined}
+      busy={busy}
+      onClose={onClose}
+      foot={
+        <>
+          <div className="bl-foot-note">{note ? <span className="bl-bad">{note}</span> : "Once agreed, they're ready to invoice under To invoice."}</div>
+          <div className="rec-btns">
+            <button type="button" className="rec-btn" disabled={busy} onClick={onClose}>Cancel</button>
+            <button type="button" className="rec-btn main" disabled={busy || !ticked.length} onClick={agree}>
+              {busy ? "Saving…" : ticked.length ? `Mark ${ticked.length} agreed · ${totalText}` : "Tick what they agreed"}
+            </button>
+          </div>
+        </>
+      }
+    >
+      {pending.length ? (
+        <div className="bl-agree">
+          <div className="bl-ptrips" role="group" aria-label="Extra charges they agreed">
+            {pending.map((ch) => {
+              const on = !off.includes(ch.id);
+              return (
+                <label key={ch.id} className="bl-ptrip">
+                  <input type="checkbox" checked={on} disabled={busy} onChange={() => setOff((o) => (on ? [...o, ch.id] : o.filter((x) => x !== ch.id)))} />
+                  <span>
+                    <span>{CHARGE_LABEL[ch.kind]}{ch.description ? `: ${ch.description}` : ""}</span>
+                    <span className="rec-b">
+                      {[Number(ch.quantity) !== 1 ? `${Number(ch.quantity)} × ${m2(ch.unit_price, ch.currency)}` : null, ch.place, ch.incurred_on ? dayLabel(ch.incurred_on) : null].filter(Boolean).join(" · ")}
+                    </span>
+                  </span>
+                  <span className="rec-num">{m2(ch.amount, ch.currency)}</span>
+                </label>
+              );
+            })}
+          </div>
+          <div className="field">
+            <label htmlFor="blAgreeRef">Their OK (optional reference)</label>
+            <input id="blAgreeRef" type="text" placeholder="e.g. email from their logistics manager, 18 Dec; or PO 4471" value={ref} onChange={(e) => setRef(e.target.value)} />
+            <div className="hint">Kept with each charge, so you can show it if the invoice is questioned.</div>
+          </div>
+          <Link className="bl-linkbtn" href={`/docket?trip=${tripId}&tab=charges`}>Change a charge on the trip&apos;s Cost docket</Link>
+        </div>
+      ) : (
+        <div className="bl-none">Nothing on this trip is waiting for the customer&apos;s OK.</div>
       )}
     </BillDialog>
   );

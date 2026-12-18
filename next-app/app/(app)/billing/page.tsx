@@ -12,11 +12,13 @@ import type { PrintLang } from "@/lib/print/translations";
 import { customerBalances, CustomersTab, StatementDialog, StatementSheet, type StatementModel } from "./customers";
 import { PrintSheet, type InvoiceDetail } from "./document";
 import { InvoiceDialog, InvoicesTab } from "./invoices";
-import { RaiseDialog, ToInvoiceTab } from "./to-invoice";
+import { AgreeDialog, RaiseDialog, ToInvoiceTab } from "./to-invoice";
 
 // Mirrors lib/auth/permissions.ts's CAN_MANAGE_BILLING -- UI convenience
 // only (hides actions a role can't use), the route handlers are the real check.
 const CAN_MANAGE_BILLING = ["owner", "admin", "finance"];
+// lib/auth/permissions.ts's CAN_RECORD_CHARGES: the customer's OK for extra charges.
+const CAN_RECORD_CHARGES = ["owner", "admin", "ops", "finance"];
 
 type Tab = "to" | "invoices" | "customers";
 
@@ -40,6 +42,7 @@ export default function BillingPage() {
   const [raiseKeys, setRaiseKeys] = useState<string[] | null>(null);
   const [openInvoice, setOpenInvoice] = useState<string | null>(null);
   const [statementFor, setStatementFor] = useState<string | null>(null);
+  const [agreeFor, setAgreeFor] = useState<string | null>(null);
   const [justRaised, setJustRaised] = useState<string[]>([]);
   const [printing, setPrinting] = useState<Printing | null>(null);
 
@@ -97,6 +100,7 @@ export default function BillingPage() {
           sub: [
             work.ready.length ? `${readyTrips ? `${readyTrips} trip${s(readyTrips)}` : ""}${readyTrips && readyPeriods ? " and " : ""}${readyPeriods ? `${readyPeriods} monthly or bi-weekly invoice${s(readyPeriods)}` : ""} ready` : null,
             work.waiting.length ? `${work.waiting.length} delivered trip${s(work.waiting.length)} waiting on ${work.waiting.length === 1 ? "its POD" : "their PODs"}` : null,
+            work.approval.length ? `extra charges on ${work.approval.length} trip${s(work.approval.length)} waiting for the customer's OK` : null,
             `${unpaid.length} invoice${s(unpaid.length)} unpaid${overdue.length ? `, ${overdue.length} overdue` : ""}`,
           ].filter(Boolean).join(" · "),
         }
@@ -143,7 +147,7 @@ export default function BillingPage() {
       />
 
       {tab === "to" ? (
-        <ToInvoiceTab work={work} canWrite={canWrite} onRaise={setRaiseKeys} />
+        <ToInvoiceTab work={work} canWrite={canWrite} canAgree={CAN_RECORD_CHARGES.includes(data.role)} onRaise={setRaiseKeys} onAgree={setAgreeFor} />
       ) : tab === "invoices" ? (
         <InvoicesTab data={data} justRaised={justRaised} onDismissRaised={() => setJustRaised([])} onOpen={setOpenInvoice} />
       ) : (
@@ -167,6 +171,7 @@ export default function BillingPage() {
           }}
         />
       ) : null}
+      {agreeFor ? <AgreeDialog key={agreeFor} tripId={agreeFor} data={data} onClose={() => setAgreeFor(null)} onChanged={refresh} /> : null}
       {openInvoice ? (
         <InvoiceDialog
           key={openInvoice}

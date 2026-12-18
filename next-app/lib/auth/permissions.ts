@@ -7,6 +7,10 @@ import type { OrgRole } from "./getAuthedOrgContext";
 // follows.
 export const CAN_MANAGE_TRIPS: ReadonlySet<OrgRole> = new Set(["owner", "admin", "ops"]);
 export const CAN_MANAGE_BILLING: ReadonlySet<OrgRole> = new Set(["owner", "admin", "finance"]);
+// Extra charges on a trip (detention, demurrage...) and the customer's OK
+// for them: operations log them as they happen, finance as they bill.
+// Raising their invoice stays CAN_MANAGE_BILLING.
+export const CAN_RECORD_CHARGES: ReadonlySet<OrgRole> = new Set(["owner", "admin", "ops", "finance"]);
 export const CAN_EDIT_FLEET: ReadonlySet<OrgRole> = new Set(["owner", "admin", "ops"]);
 export const CAN_EDIT_COMMERCIAL: ReadonlySet<OrgRole> = new Set(["owner", "admin", "finance"]);
 export const CAN_MANAGE_TEAM: ReadonlySet<OrgRole> = new Set(["owner", "admin"]);

@@ -605,6 +605,8 @@ export type BootstrapPayload = {
   // with money still to invoice.
   periodic: PeriodTrip[];
   paymentMilestones: ScheduleRow[];
+  // Extra charges not invoiced yet (waiting for the customer's OK, or agreed).
+  charges: TripCharge[];
   ar: ArInvoice[];
   fx: FxRate[];
   customers: Customer[];
@@ -629,4 +631,31 @@ export type InvoiceHistoryEvent = {
   text: string;
   by: string | null;
   note: string | null;
+};
+
+// An extra charge on a trip, passed back to the customer (Cost docket ->
+// Extra charges): costs and detention not in the agreed freight. It waits
+// for the customer's OK (agreed_at), then is invoiced (invoice_id).
+export type ChargeKind = "detention" | "demurrage" | "storage" | "border_fees" | "escort" | "rerouting" | "other";
+
+export type TripCharge = {
+  id: string;
+  trip_id: string;
+  kind: ChargeKind;
+  description: string | null;
+  quantity: number;
+  unit_price: number;
+  amount: number;
+  currency: string;
+  incurred_on: string | null;
+  place: string | null;
+  cost_id: string | null;
+  agreed_at: string | null;
+  agreed_ref: string | null;
+  invoice_id: string | null;
+  created_at: string;
+  // Only from GET /api/trips/[id]/detail: the invoice's number, and who
+  // recorded the customer's OK.
+  invoice_no?: string | null;
+  agreed_by_email?: string | null;
 };

@@ -94,7 +94,21 @@ export async function GET(
   // Each line's trip, for an invoice covering several (a monthly one): what
   // the trip was, and what of it was invoiced before this invoice (an
   // advance), so the printout can show freight, earlier and balance.
-  const tripIds = [...new Set((lines.data ?? []).map((l: { trip_id: string | null }) => l.trip_id).filter((x): x is string => !!x))];
+  // An extra charge's line names no trip of its own: its charge does.
+  const chargeIds = (lines.data ?? []).map((l: { charge_id: string | null }) => l.charge_id).filter((x): x is string => !!x);
+  const chargeTrip = new Map<string, string>();
+  if (chargeIds.length) {
+    const { data: chs } = await ctx.admin.from("trip_charges").select("id, trip_id").eq("org_id", ctx.orgId).in("id", chargeIds);
+    for (const c of (chs ?? []) as { id: string; trip_id: string }[]) chargeTrip.set(c.id, c.trip_id);
+  }
+  const tripIds = [
+    ...new Set(
+      [
+        ...(lines.data ?? []).map((l: { trip_id: string | null }) => l.trip_id),
+        ...chargeTrip.values(),
+      ].filter((x): x is string => !!x),
+    ),
+  ];
   const trips: Record<string, LineTrip> = {};
   if (tripIds.length) {
     const [board, earlier, stageLines] = await Promise.all([
@@ -180,9 +194,16 @@ export async function GET(
   }
 
   // A trip per line, in the order they were delivered (then by trip number).
+  // Each extra charge's line says which trip it's for (charge_trip_id);
+  // they come after the trips' own lines.
+  const withTrips = ((lines.data ?? []) as ({ trip_id: string | null; charge_id: string | null } & Record<string, unknown>)[]).map((l) => ({
+    ...l,
+    charge_trip_id: l.charge_id ? chargeTrip.get(l.charge_id) ?? null : null,
+  }));
   const delivered = (l: { trip_id: string | null }) => (l.trip_id && trips[l.trip_id]?.actual_delivery_at) || "";
-  const sortedLines = (lines.data ?? []).slice().sort((a, b) =>
-    delivered(a).localeCompare(delivered(b)) || (trips[a.trip_id]?.trip_no ?? "").localeCompare(trips[b.trip_id]?.trip_no ?? ""),
+  const sortedLines = withTrips.slice().sort((a, b) =>
+    Number(!!a.charge_id) - Number(!!b.charge_id) ||
+    delivered(a).localeCompare(delivered(b)) || (trips[a.trip_id ?? ""]?.trip_no ?? "").localeCompare(trips[b.trip_id ?? ""]?.trip_no ?? ""),
   );
 
   // The invoice's history (who did it: from 18 Dec 2026 for raising,

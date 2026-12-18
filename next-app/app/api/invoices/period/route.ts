@@ -26,7 +26,7 @@ export async function POST(request: Request) {
   }
 
   const body = await request.json().catch(() => ({}));
-  const { customerId, periodStart, tripIds, issuedOn } = body as { customerId?: unknown; periodStart?: unknown; tripIds?: unknown; issuedOn?: unknown };
+  const { customerId, periodStart, tripIds, issuedOn, chargeIds } = body as { customerId?: unknown; periodStart?: unknown; tripIds?: unknown; issuedOn?: unknown; chargeIds?: unknown };
   if (typeof customerId !== "string" || !UUID.test(customerId)) {
     return NextResponse.json({ error: "Pick the customer." }, { status: 400 });
   }
@@ -35,6 +35,10 @@ export async function POST(request: Request) {
   }
   if (!Array.isArray(tripIds) || !tripIds.length || tripIds.length > 500 || !tripIds.every((id) => typeof id === "string" && UUID.test(id))) {
     return NextResponse.json({ error: "Pick at least one trip to invoice." }, { status: 400 });
+  }
+  // The customer's agreed extra charges to put on it too (optional).
+  if (chargeIds != null && (!Array.isArray(chargeIds) || chargeIds.length > 500 || !chargeIds.every((id) => typeof id === "string" && UUID.test(id)))) {
+    return NextResponse.json({ error: "Pick the extra charges again." }, { status: 400 });
   }
   if (issuedOn != null && issuedOn !== "" && (typeof issuedOn !== "string" || !DAY.test(issuedOn))) {
     return NextResponse.json({ error: "Pick a valid issue date." }, { status: 400 });
@@ -47,6 +51,7 @@ export async function POST(request: Request) {
     p_org: ctx.orgId,
     p_user: ctx.userId,
     p_issued_on: issuedOn || null,
+    p_charges: Array.isArray(chargeIds) && chargeIds.length ? chargeIds : null,
   });
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 400 });

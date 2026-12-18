@@ -2,13 +2,13 @@
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { toast } from "sonner";
-import { dayIn, m0, m2, lab, rigLine, today, truckName } from "@/lib/format";
+import { dayIn, m0, m2, rigLine, today, truckName } from "@/lib/format";
 import { dayLabel } from "@/lib/reports/periods";
 import { useCompany } from "@/lib/components/Company";
 import { useCompanyTimeZone } from "@/lib/components/CompanyTimeZone";
 import { CashAccountField, useCashAccountChoice } from "@/lib/components/CashAccountField";
 import { periodLabel } from "@/lib/billing/periodic";
-import type { PrintLang } from "@/lib/print/translations";
+import { invoiceTypeLabel, type PrintLang } from "@/lib/print/translations";
 import type { ArInvoice, BoardTrip, BootstrapPayload } from "@/lib/types";
 import { BillDialog } from "./dialog";
 import { InvoicePreview, type InvoiceDetail } from "./document";
@@ -98,7 +98,7 @@ export function InvoicesTab({
       i.invoice_no,
       i.customer,
       i.trips,
-      lab(i.invoice_type),
+      invoiceTypeLabel("en", i.invoice_type),
       i.period_start ? periodLabel(i.period_start, i.period_end ?? i.period_start) : "",
       ...invoiceTrips(i, boardByNo).flatMap((b) => [b.fleet_no, b.horse_reg, b.trailer_reg, b.driver]),
     ]
@@ -240,7 +240,7 @@ export function InvoicesTab({
                       <td>
                         <button type="button" className="bl-open bl-mono" onClick={(e) => { e.stopPropagation(); onOpen(i.id); }}>{i.invoice_no}</button>
                         <div className="rec-b">
-                          {i.period_start ? `${i.invoice_type === "biweekly" ? "Bi-weekly" : "Monthly"} · ${periodLabel(i.period_start, i.period_end ?? i.period_start)}` : lab(i.invoice_type)}
+                          {i.period_start ? `${i.invoice_type === "biweekly" ? "Bi-weekly" : "Monthly"} · ${periodLabel(i.period_start, i.period_end ?? i.period_start)}` : invoiceTypeLabel("en", i.invoice_type)}
                         </div>
                       </td>
                       <td data-label="Customer"><div className="rec-a">{i.customer}</div></td>
@@ -438,7 +438,7 @@ export function InvoiceDialog({
 
   const what = i.period_start
     ? `${i.invoice_type === "biweekly" ? "Bi-weekly" : "Monthly"} · ${periodLabel(i.period_start, i.period_end ?? i.period_start)} · ${i.trip_count} trip${i.trip_count === 1 ? "" : "s"}`
-    : `${lab(i.invoice_type)} · ${i.trips || ""}`;
+    : `${invoiceTypeLabel("en", i.invoice_type)} · ${i.trips || ""}`;
 
   return (
     <BillDialog

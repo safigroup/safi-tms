@@ -32,7 +32,7 @@ export async function GET() {
       return q.range(lo, hi) as unknown as PromiseLike<{ data: T[] | null; error: { message: string } | null }>;
     });
   type Row = Record<string, unknown>;
-  const [board, billable, ar, fx, customers, routes, trucks, drivers, rateCards, routeBorderPaths, routeCostTemplates, milestones, nonCancelledInvoices] =
+  const [board, billable, ar, fx, customers, routes, trucks, drivers, rateCards, routeBorderPaths, routeCostTemplates, milestones, nonCancelledInvoices, charges] =
     await Promise.all([
       list<Row>("trip_board", "*", [["actual_load_date", { ascending: false, nullsFirst: true }], ["trip_id"]]),
       list<Row>("billable", "*", [["trip_no", { ascending: false }], ["trip_id"]]),
@@ -52,6 +52,17 @@ export async function GET() {
       // mirroring the verify-parent-then-fetch-children pattern already
       // used in app/api/invoices/[id]/route.ts.
       allRows<{ id: string }>((lo, hi) => admin.from("invoices").select("id").eq("org_id", orgId).neq("status", "cancelled").order("id").range(lo, hi)),
+      // Extra charges not invoiced yet (Billing -> To invoice).
+      allRows<Row>((lo, hi) =>
+        admin
+          .from("trip_charges")
+          .select("id, trip_id, kind, description, quantity, unit_price, amount, currency, incurred_on, place, cost_id, agreed_at, agreed_ref, invoice_id, created_at")
+          .eq("org_id", orgId)
+          .is("invoice_id", null)
+          .order("created_at")
+          .order("id")
+          .range(lo, hi),
+      ),
     ]);
 
   // Their lines, a hundred invoices at a time so the filter never outgrows
@@ -76,7 +87,7 @@ export async function GET() {
     }
   }
 
-  const sources = { board, billable, ar, fx, customers, routes, trucks, drivers, rateCards, routeBorderPaths, routeCostTemplates, milestones, invoicedTotals: nonCancelledInvoices, invoicedLines };
+  const sources = { board, billable, ar, fx, customers, routes, trucks, drivers, rateCards, routeBorderPaths, routeCostTemplates, milestones, invoicedTotals: nonCancelledInvoices, invoicedLines, charges };
   const fetchErrors = Object.entries(sources)
     .filter(([, r]) => r.error)
     .map(([name]) => name);
@@ -141,6 +152,12 @@ export async function GET() {
     // Every payment schedule: the company default (customer_id null) and
     // customers' own, for Admin's lists and pop-ups.
     paymentMilestones: milestones.rows,
+    charges: (charges.rows as { quantity: number; unit_price: number; amount: number }[]).map((c) => ({
+      ...c,
+      quantity: Number(c.quantity),
+      unit_price: Number(c.unit_price),
+      amount: Number(c.amount),
+    })),
     ar: ar.rows,
     fx: fx.rows,
     customers: customers.rows,

@@ -125,6 +125,8 @@ const STRINGS: Record<string, { en: string; fr: string }> = {
   days_to_pay: { en: "days to pay", fr: "jours pour payer" },
   on_receipt: { en: "payable on receipt", fr: "payable à réception" },
   nothing_unpaid: { en: "Nothing unpaid.", fr: "Aucune facture impayée." },
+  // an extra charge on an invoice (detention, demurrage...)
+  extra_charge: { en: "Extra charge", fr: "Frais supplémentaire" },
   // an invoice not raised yet (the Raise pop-up's preview)
   number_on_raising: { en: "Number given on raising", fr: "Numéro attribué à l'émission" },
 
@@ -283,6 +285,7 @@ const INVOICE_TYPE_FR: Record<string, string> = {
   full: "Intégral",
   monthly: "Mensuelle",
   biweekly: "Bimensuelle",
+  extra_charges: "Frais supplémentaires",
 };
 
 // Printed as a name, capitalised like the French ones: "Fuel", "Border fees".
@@ -313,6 +316,7 @@ const STAGE_FR: Record<string, string> = {
 };
 
 export function invoiceTypeLabel(lang: PrintLang, code: string): string {
+  if (code === "extra_charges") return lang === "fr" ? "Frais supplémentaires" : "Extra charges";
   if (lang === "en") return englishLabel(code);
   return INVOICE_TYPE_FR[code] ?? STAGE_FR[code.trim().toLowerCase()] ?? englishLabel(code);
 }

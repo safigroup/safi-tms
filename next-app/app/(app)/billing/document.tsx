@@ -62,7 +62,9 @@ export type InvoiceDetail = {
     period_end: string | null;
     customers: { name: string; country: string | null; tpin: string | null; contact_email: string | null; payment_terms: string | null } | null;
   };
-  lines: { trip_id: string | null; description: string; quantity: number; unit_price: number; line_total: number }[];
+  // An extra charge's line (detention, demurrage...) has no trip_id: its
+  // charge_id, and the trip the charge is for in charge_trip_id.
+  lines: { trip_id: string | null; charge_id?: string | null; charge_trip_id?: string | null; description: string; quantity: number; unit_price: number; line_total: number }[];
   trips: Record<string, LineTrip>;
   payments: { id: string; amount: number; currency: string; received_on: string; method: string | null; reference: string | null; cash_account_id: string | null }[];
   removedPayments: { payment: string | null; reason: string | null; by: string; at: string }[];
@@ -239,7 +241,7 @@ function InvoiceBody({ detail, lang }: { detail: InvoiceDetail; lang: PrintLang 
         </div>
       </div>
       {!monthly
-        ? [...new Set(lines.map((l) => l.trip_id).filter((x): x is string => !!x))].map((id) =>
+        ? [...new Set(lines.map((l) => l.trip_id ?? l.charge_trip_id).filter((x): x is string => !!x))].map((id) =>
             trips[id] ? <Shipment key={id} trip={trips[id]} lang={lang} printDay={printDay} /> : null,
           )
         : null}
@@ -257,6 +259,26 @@ function InvoiceBody({ detail, lang }: { detail: InvoiceDetail; lang: PrintLang 
           </thead>
           <tbody>
             {lines.map((l, idx) => {
+              // An extra charge: its trip, then what it's for, across the
+              // middle columns.
+              if (l.charge_id) {
+                const ct = l.charge_trip_id ? trips[l.charge_trip_id] : undefined;
+                const ctTruck = truckName(ct?.horse_reg, ct?.fleet_no);
+                return (
+                  <tr key={idx} className="inv-extra">
+                    <td>
+                      <b className="keep">{ct?.trip_no ?? ""}</b>
+                      <div className="inv-sub">{t(lang, "extra_charge")}</div>
+                    </td>
+                    <td colSpan={withEarlier ? 4 : 2}>
+                      {ct ? l.description.replace(`${ct.trip_no} — `, "") : l.description}
+                      {Number(l.quantity) !== 1 ? <div className="inv-sub">{Number(l.quantity)} × {m2(l.unit_price, inv.currency)}</div> : null}
+                      {ctTruck ? <div className="inv-sub">{ctTruck}</div> : null}
+                    </td>
+                    <td className="num">{m2(l.line_total, inv.currency)}</td>
+                  </tr>
+                );
+              }
               const tr = l.trip_id ? trips[l.trip_id] : undefined;
               const cargo = [tr?.commodity, tr?.container_no ? `${t(lang, "container")} ${tr.container_no}` : null].filter(Boolean).join(" · ");
               const truck = truckName(tr?.horse_reg, tr?.fleet_no);
@@ -315,7 +337,8 @@ function InvoiceBody({ detail, lang }: { detail: InvoiceDetail; lang: PrintLang 
           <div className="due"><span>{t(lang, "amount_due")}</span><span>{m2(Number(inv.total_due) - rec, inv.currency)}</span></div>
         </div>
       </div>
-      {!monthly
+      {/* The trip's freight account -- not under an invoice of extra charges. */}
+      {!monthly && inv.invoice_type !== "extra_charges"
         ? [...new Set(lines.map((l) => l.trip_id).filter((x): x is string => !!x))].map((id) =>
             trips[id] ? <TripAccount key={id} trip={trips[id]} currency={inv.currency} lang={lang} printDay={printDay} /> : null,
           )

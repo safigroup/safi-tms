@@ -5,7 +5,8 @@ import { allRows, chunks, type Admin } from "./rows";
 //
 // A trip reaches an invoice through the invoice's lines (raise_invoice
 // writes one line per milestone; older invoices could cover several
-// trips). Payments are recorded against the whole invoice, so each line
+// trips), or through its extra charges: their lines name the charge, not
+// the trip (trip_charges, 20261218100000_extra_charges.sql). Payments are recorded against the whole invoice, so each line
 // takes the invoice's paid and overdue fractions: an invoice for two trips
 // that is half paid has collected half of each trip's line. Cancelled
 // invoices count for nothing. Amounts are in the invoice's currency
@@ -29,9 +30,24 @@ export async function tripCollections(admin: Admin, orgId: string, tripIds: stri
       admin.from("invoice_lines").select("id, invoice_id, trip_id, line_total").eq("org_id", orgId).in("trip_id", ids).order("id").range(lo, hi),
     ),
   ));
-  const lineError = lineBatches.find((b) => b.error)?.error;
+  // The trips' invoiced extra charges, and their lines, counted for the trip.
+  const chargeBatches = await Promise.all(chunks(tripIds).map((ids) =>
+    allRows<{ id: string; trip_id: string }>((lo, hi) =>
+      admin.from("trip_charges").select("id, trip_id").eq("org_id", orgId).in("trip_id", ids).not("invoice_id", "is", null).order("id").range(lo, hi),
+    ),
+  ));
+  const tripOfCharge = new Map(chargeBatches.flatMap((b) => b.rows).map((c) => [c.id, c.trip_id]));
+  const chargeLineBatches = await Promise.all(chunks([...tripOfCharge.keys()]).map((ids) =>
+    allRows<Line & { charge_id: string }>((lo, hi) =>
+      admin.from("invoice_lines").select("id, invoice_id, trip_id, charge_id, line_total").eq("org_id", orgId).in("charge_id", ids).order("id").range(lo, hi),
+    ),
+  ));
+  const lineError = [...lineBatches, ...chargeBatches, ...chargeLineBatches].find((b) => b.error)?.error;
   if (lineError) return done(lineError);
-  const lines = lineBatches.flatMap((b) => b.rows);
+  const lines = [
+    ...lineBatches.flatMap((b) => b.rows),
+    ...chargeLineBatches.flatMap((b) => b.rows).map((l) => ({ ...l, trip_id: tripOfCharge.get(l.charge_id) ?? null })),
+  ];
   const invoiceIds = [...new Set(lines.map((l) => l.invoice_id))];
   if (!invoiceIds.length) return done();
 

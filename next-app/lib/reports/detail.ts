@@ -1,3 +1,4 @@
+import { earnedUsd } from "@/lib/format";
 import type { PrintLang } from "@/lib/print/translations";
 import type { TruckReport, TruckReportTrip } from "@/lib/types";
 
@@ -43,7 +44,7 @@ export function busyDays(spans: { load: string | null; days: number | null }[], 
 export type PayState = "paid" | "overdue" | "part_paid" | "invoiced" | "part_invoiced" | "not_invoiced" | "none";
 
 export function payState(t: TruckReportTrip): PayState {
-  const revenue = Number(t.revenue_usd || 0);
+  const revenue = earnedUsd(t);
   const f = t.facts;
   if (revenue <= 0) return "none";
   if (f.collected_usd >= revenue - 0.5) return "paid";
@@ -57,7 +58,7 @@ export function payState(t: TruckReportTrip): PayState {
 // collected, overdue, invoiced but not due yet, and not invoiced yet.
 export function collectionFigures(r: TruckReport) {
   const pos = (n: number) => Math.max(0, n);
-  const revenue = sum(r.trips.map((t) => Number(t.revenue_usd || 0)));
+  const revenue = sum(r.trips.map((t) => earnedUsd(t)));
   const invoiced = sum(r.trips.map((t) => t.facts.invoiced_usd));
   const collected = sum(r.trips.map((t) => t.facts.collected_usd));
   const overdue = sum(r.trips.map((t) => t.facts.overdue_usd));
@@ -67,9 +68,9 @@ export function collectionFigures(r: TruckReport) {
     collected,
     overdue,
     notDue: sum(r.trips.map((t) => pos(t.facts.invoiced_usd - t.facts.collected_usd - t.facts.overdue_usd))),
-    notInvoiced: sum(r.trips.map((t) => pos(Number(t.revenue_usd || 0) - t.facts.invoiced_usd))),
+    notInvoiced: sum(r.trips.map((t) => pos(earnedUsd(t) - t.facts.invoiced_usd))),
     // Not invoiced, on trips already delivered: money that could be asked for now.
-    notInvoicedDelivered: sum(r.trips.filter((t) => !ROLLING.includes(t.status)).map((t) => pos(Number(t.revenue_usd || 0) - t.facts.invoiced_usd))),
+    notInvoicedDelivered: sum(r.trips.filter((t) => !ROLLING.includes(t.status)).map((t) => pos(earnedUsd(t) - t.facts.invoiced_usd))),
   };
 }
 
@@ -97,12 +98,14 @@ export function tripRows(r: TruckReport): TripRow[] {
     const { days, running } = tripDays(trip);
     const f = trip.facts;
     const km = f.route_km ? f.route_km * (f.empty_return_usd > 0 ? 2 : 1) : null;
-    const revenue = Number(trip.revenue_usd || 0);
+    // Earned: the freight plus agreed extra charges; "no revenue" means
+    // the freight itself is missing.
+    const revenue = earnedUsd(trip);
     const margin = Number(trip.margin_usd || 0);
     const flags: Flag[] = [];
     if (margin <= -0.5) flags.push("loss");
     if (Number(trip.cost_entries || 0) === 0) flags.push("no_costs");
-    if (revenue <= 0) flags.push("no_revenue");
+    if (Number(trip.revenue_usd || 0) <= 0) flags.push("no_revenue");
     if (trip.over_target) flags.push("late");
     if (f.fuel_no_liters_usd > 0) flags.push("no_litres");
     if (running) flags.push("running");
@@ -153,7 +156,7 @@ export type Units = {
 export function unitFigures(r: TruckReport, todayIso: string): Units {
   const rows = tripRows(r);
   const n = rows.length;
-  const revenueOf = (xs: TripRow[]) => sum(xs.map((x) => Number(x.trip.revenue_usd || 0)));
+  const revenueOf = (xs: TripRow[]) => sum(xs.map((x) => earnedUsd(x.trip)));
   const costsOf = (xs: TripRow[]) => sum(xs.map((x) => Number(x.trip.cost_usd || 0)));
 
   const perTrip = n

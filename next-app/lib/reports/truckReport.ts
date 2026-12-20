@@ -2,21 +2,22 @@ import "server-only";
 import type { getAuthedOrgContext } from "@/lib/auth/getAuthedOrgContext";
 import { CAPITAL_CATEGORIES, NON_CASH_CATEGORIES } from "@/lib/trucks/costs";
 import { lastMonths } from "@/lib/dashboard/trends";
-import { today } from "@/lib/format";
+import { earnedUsd, today } from "@/lib/format";
 import { allRows, chunks } from "@/lib/reports/rows";
 import { tripCollections } from "@/lib/reports/collections";
 import { tripDays } from "@/lib/reports/detail";
 import type { Breakeven, TripAllocation, TripCost, TripFacts, TruckReport, TruckTotals } from "@/lib/types";
 import { CAN_SEE_SALARIES } from "@/lib/auth/permissions";
 
-type TripMoney = { truck_id?: string | null; actual_load_date: string | null; revenue_usd: number; cost_usd: number };
+type TripMoney = { truck_id?: string | null; actual_load_date: string | null; revenue_usd: number; extras_usd?: number; cost_usd: number };
 type CostMoney = { truck_id?: string; category: string; amount_usd: number; incurred_on: string };
 
 // A truck's money from its trips and its truck costs. Buying the truck
 // (purchase, clearing, registration) is an investment, not a cost of the
 // period, so it's left out here and tracked by the payback instead.
 function totals(trips: TripMoney[], costs: CostMoney[]): TruckTotals {
-  const revenue = trips.reduce((s, t) => s + Number(t.revenue_usd || 0), 0);
+  // Earned: the freight plus agreed extra charges.
+  const revenue = trips.reduce((s, t) => s + earnedUsd(t), 0);
   const tripCosts = trips.reduce((s, t) => s + Number(t.cost_usd || 0), 0);
   const owningCosts = costs
     .filter((c) => !CAPITAL_CATEGORIES.has(c.category))
@@ -301,7 +302,7 @@ async function fleetAverages(ctx: Ctx, truckId: string, from: string | null, to:
     allRows((lo, hi) => {
       let q = ctx.admin
         .from("trip_board")
-        .select("trip_id, truck_id, actual_load_date, revenue_usd, cost_usd")
+        .select("trip_id, truck_id, actual_load_date, revenue_usd, extras_usd, cost_usd")
         .eq("org_id", ctx.orgId)
         .not("actual_load_date", "is", null)
         .not("truck_id", "is", null);
@@ -402,7 +403,7 @@ function computeBreakeven(
   for (const t of allTrips) {
     if (!t.actual_load_date) continue;
     const k = monthKey(t.actual_load_date);
-    revenueByMonth.set(k, (revenueByMonth.get(k) ?? 0) + Number(t.revenue_usd || 0));
+    revenueByMonth.set(k, (revenueByMonth.get(k) ?? 0) + earnedUsd(t));
     tripCostByMonth.set(k, (tripCostByMonth.get(k) ?? 0) + Number(t.cost_usd || 0));
   }
   for (const c of operatingCosts) {

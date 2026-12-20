@@ -1,4 +1,4 @@
-import { m2 } from "@/lib/format";
+import { earnedUsd, m2 } from "@/lib/format";
 import type { BoardTrip } from "@/lib/types";
 
 const RUNNING = new Set(["draft", "allocated", "loading", "in_transit", "at_border"]);
@@ -12,7 +12,8 @@ export function MoneyStrip({ trip }: { trip: BoardTrip }) {
     <div className="money-strip">
       <div>
         <span className="k">Revenue</span>
-        <span className="v">{m2(trip.revenue_usd)}</span>
+        <span className="v">{m2(earnedUsd(trip))}</span>
+        {Number(trip.extras_usd) > 0 ? <span className="n">incl. {m2(trip.extras_usd)} extras</span> : null}
       </div>
       <div>
         <span className="k">{running ? "Costs so far" : "Costs"}</span>

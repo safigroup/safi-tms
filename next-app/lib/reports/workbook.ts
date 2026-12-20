@@ -1,6 +1,6 @@
 import "server-only";
 import writeXlsxFile, { type Cell, type Row } from "write-excel-file/node";
-import { dayIn } from "@/lib/format";
+import { dayIn, earnedUsd } from "@/lib/format";
 import { catLabel, printDate, printSpan, statusLabel, t as label, type PrintLang } from "@/lib/print/translations";
 import { CAPITAL_CATEGORIES, NON_CASH_CATEGORIES } from "@/lib/trucks/costs";
 import { costsByLeg, legTitle } from "@/lib/trips/legs";
@@ -37,7 +37,7 @@ const WORDS = {
     trucks: ["Truck", "Plate", "Current trailer", "In service", "Trips", "Km", "Earned", "Trip costs", "Owning costs", "Profit", "Profit per km", "Days with a load", "Days in period", "Invoiced", "Collected", "Overdue", "Trips with no costs", "Trips with no revenue", "Trips on the road"],
     routes: ["Route", "From", "To", "Km one way", "Trips", "Trucks", "Earned", "Trip costs", "Left over", "Left over per trip", "Days a trip", "Target days", "Late trips", "Invoiced", "Collected", "Overdue"],
     customers: ["Customer", "Trips", "Earned", "Trip costs", "Left over", "Invoiced", "Not invoiced", "Collected", "Unpaid", "Overdue", "Late trips"],
-    trips: ["Trip", "Loaded", "Delivered", "Status", "Truck", "Plate", "Trailer", "Driver", "Customer", "Route", "From", "To", "Km", "Days", "Late", "Earned", "Trip costs", "Left over", "Invoiced", "Collected", "Overdue", "Fuel", "Fuel litres", "Driving back empty"],
+    trips: ["Trip", "Loaded", "Delivered", "Status", "Truck", "Plate", "Trailer", "Driver", "Customer", "Route", "From", "To", "Km", "Days", "Late", "Earned", "Trip costs", "Left over", "Invoiced", "Collected", "Overdue", "Fuel", "Fuel litres", "Driving back empty", "Of which extra charges"],
     costs: ["Date", "Truck", "Plate", "Type", "Description", "Currency", "Amount", "USD", "Buying the truck", "Book entry, no cash"],
   },
   fr: {
@@ -56,7 +56,7 @@ const WORDS = {
     trucks: ["Camion", "Immatriculation", "Remorque actuelle", "En service", "Voyages", "Km", "Recettes", "Coûts des voyages", "Coûts du camion", "Bénéfice", "Bénéfice par km", "Jours chargés", "Jours de la période", "Facturé", "Encaissé", "En retard", "Voyages sans coûts", "Voyages sans recette", "Voyages en route"],
     routes: ["Itinéraire", "Départ", "Arrivée", "Km (aller)", "Voyages", "Camions", "Recettes", "Coûts des voyages", "Reste", "Reste par voyage", "Jours par voyage", "Objectif (jours)", "Voyages en retard", "Facturé", "Encaissé", "En retard"],
     customers: ["Client", "Voyages", "Recettes", "Coûts des voyages", "Reste", "Facturé", "Non facturé", "Encaissé", "Impayé", "En retard", "Voyages en retard"],
-    trips: ["Voyage", "Chargé le", "Livré le", "Statut", "Camion", "Immatriculation", "Remorque", "Chauffeur", "Client", "Itinéraire", "Départ", "Arrivée", "Km", "Jours", "En retard", "Recettes", "Coûts des voyages", "Reste", "Facturé", "Encaissé", "En retard (montant)", "Carburant", "Litres de carburant", "Retour à vide"],
+    trips: ["Voyage", "Chargé le", "Livré le", "Statut", "Camion", "Immatriculation", "Remorque", "Chauffeur", "Client", "Itinéraire", "Départ", "Arrivée", "Km", "Jours", "En retard", "Recettes", "Coûts des voyages", "Reste", "Facturé", "Encaissé", "En retard (montant)", "Carburant", "Litres de carburant", "Retour à vide", "Dont frais supplémentaires"],
     costs: ["Date", "Camion", "Immatriculation", "Type", "Libellé", "Devise", "Montant", "USD", "Achat du camion", "Écriture comptable, sans décaissement"],
   },
 } as const;
@@ -245,7 +245,8 @@ export async function buildReportsWorkbook(input: {
         int(t.km),
         int(days),
         yn(!!t.over_target),
-        num(Number(t.revenue_usd || 0)),
+        // Earned: the freight plus agreed extra charges (the last column).
+        num(earnedUsd(t)),
         num(Number(t.cost_usd || 0)),
         formula(`${at(15, n)}-${at(16, n)}`),
         num(t.invoiced),
@@ -254,6 +255,7 @@ export async function buildReportsWorkbook(input: {
         num(t.fuel_usd),
         t.fuel_liters > 0 ? num(t.fuel_liters, "#,##0") : null,
         num(t.empty_return_usd),
+        num(Number(t.extras_usd || 0)),
       ]);
     });
 
@@ -286,7 +288,7 @@ export async function buildReportsWorkbook(input: {
     { sheet: w.sheets.trucks, data: truckRows, columns: widths([12, 13, 16, 10, 8, 10, 13, 13, 13, 13, 11, 11, 11, 13, 13, 13, 11, 11, 11]), stickyRowsCount: 5, stickyColumnsCount: 1 },
     { sheet: w.sheets.routes, data: routeRows, columns: widths([30, 22, 22, 10, 8, 8, 13, 13, 13, 13, 10, 10, 10, 13, 13, 13]), stickyRowsCount: 5, stickyColumnsCount: 1 },
     { sheet: w.sheets.customers, data: customerRows, columns: widths([34, 8, 13, 13, 13, 13, 13, 13, 13, 13, 10]), stickyRowsCount: 5, stickyColumnsCount: 1 },
-    { sheet: w.sheets.trips, data: tripRows, columns: widths([16, 11, 11, 16, 9, 11, 12, 20, 30, 28, 20, 20, 9, 7, 8, 12, 12, 12, 12, 12, 12, 12, 11, 12]), stickyRowsCount: 1, stickyColumnsCount: 1 },
+    { sheet: w.sheets.trips, data: tripRows, columns: widths([16, 11, 11, 16, 9, 11, 12, 20, 30, 28, 20, 20, 9, 7, 8, 12, 12, 12, 12, 12, 12, 12, 11, 12, 13]), stickyRowsCount: 1, stickyColumnsCount: 1 },
     ...(ledgers ? [{ sheet: LEDGER[lang].sheet, data: ledgers, columns: widths([16, 11, 18, 40, 18, 30, 13, 9, 14, 13, 10, 14]), stickyRowsCount: 5, stickyColumnsCount: 1 }] : []),
     { sheet: w.sheets.costs, data: costRows, columns: widths([11, 9, 11, 16, 40, 9, 15, 13, 10, 14]), stickyRowsCount: 1 },
   ]).toBuffer();
@@ -607,7 +609,10 @@ function ledgerSheet(trips: TruckReportTrip[], events: LedgerEvent[], lang: Prin
     rows.push(line(trip.trip_no, label(lang, "total_costs"), formula(sumOf(USD, first, last), MONEY, true), true));
     const revenueRow = rows.length + 1;
     rows.push(line(trip.trip_no, label(lang, "revenue"), num(Number(trip.revenue_usd || 0))));
-    rows.push(line(trip.trip_no, label(lang, "margin"), formula(`${at(USD, revenueRow)}-${at(USD, costRow)}`, MONEY, true), true));
+    // Extra charges the customer agreed to, when there are any.
+    const extrasRow = Number(trip.extras_usd || 0) > 0 ? rows.length + 1 : null;
+    if (extrasRow) rows.push(line(trip.trip_no, label(lang, "extra_charges_agreed"), num(Number(trip.extras_usd))));
+    rows.push(line(trip.trip_no, label(lang, "margin"), formula(`${at(USD, revenueRow)}${extrasRow ? `+${at(USD, extrasRow)}` : ""}-${at(USD, costRow)}`, MONEY, true), true));
 
     // The funds statement, only once money has been allocated -- as the
     // printed ledger: without any, every cost would read as an overspend.

@@ -1,6 +1,6 @@
 import "server-only";
 import { CAPITAL_CATEGORIES } from "@/lib/trucks/costs";
-import { today } from "@/lib/format";
+import { earnedUsd, today } from "@/lib/format";
 import { allRows, chunks } from "@/lib/reports/rows";
 import { tripCollections, type Paid } from "@/lib/reports/collections";
 import { busyDays, ROLLING, tripDays } from "@/lib/reports/detail";
@@ -27,6 +27,7 @@ type Trip = {
   customer: string;
   actual_load_date: string;
   revenue_usd: number;
+  extras_usd: number;
   cost_usd: number;
   days_running: number | null;
   actual_delivery_at: string | null;
@@ -60,7 +61,7 @@ export async function loadCompare(ctx: Ctx, from: string | null, to: string | nu
     allRows<Trip>((lo, hi) =>
       ctx.admin
         .from("trip_board")
-        .select("trip_id, trip_no, truck_id, fleet_no, horse_reg, trailer_reg, driver, route_id, route, origin, destination, target_days, customer_id, customer, actual_load_date, revenue_usd, cost_usd, days_running, actual_delivery_at, status, over_target, cost_entries")
+        .select("trip_id, trip_no, truck_id, fleet_no, horse_reg, trailer_reg, driver, route_id, route, origin, destination, target_days, customer_id, customer, actual_load_date, revenue_usd, extras_usd, cost_usd, days_running, actual_delivery_at, status, over_target, cost_entries")
         .eq("org_id", ctx.orgId)
         .not("actual_load_date", "is", null)
         .order("trip_id")
@@ -119,7 +120,7 @@ export async function loadCompare(ctx: Ctx, from: string | null, to: string | nu
     const m = { trips: ts.length, revenue: 0, tripCosts: 0, invoiced: 0, collected: 0, overdue: 0 };
     for (const t of ts) {
       const p = paidOf(t);
-      m.revenue += Number(t.revenue_usd || 0);
+      m.revenue += earnedUsd(t);
       m.tripCosts += Number(t.cost_usd || 0);
       m.invoiced += p.invoiced;
       m.collected += p.collected;

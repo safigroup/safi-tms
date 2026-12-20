@@ -5,7 +5,7 @@ import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode }
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { m0, m2, num, lab, today } from "@/lib/format";
+import { earnedUsd, m0, m2, num, lab, today } from "@/lib/format";
 import { LoadingRows, PageLoading, Refreshing } from "@/lib/components/Loading";
 import { PageBand, type BandFig } from "@/lib/components/PageBand";
 import { betterWorse, kpi, pctDelta } from "@/lib/components/bandFigs";
@@ -901,7 +901,10 @@ function TripsPanel({ rows }: { rows: TripRow[] }) {
                   {daysLabel(x)}
                   {x.flags.includes("late") && t.target_days ? <span className="pill warn">late · target {t.target_days}</span> : null}
                 </span>
-                <span className="tt-num"><span className="tt-k">Revenue</span>{m0(t.revenue_usd)}</span>
+                <span className="tt-num" title={Number(t.extras_usd) > 0 ? `Freight ${m0(t.revenue_usd)} + extra charges ${m0(t.extras_usd)}` : undefined}>
+                  <span className="tt-k">Revenue</span>{m0(earnedUsd(t))}
+                  {Number(t.extras_usd) > 0 ? <small>incl. {m0(t.extras_usd)} extras</small> : null}
+                </span>
                 <span className="tt-num"><span className="tt-k">Costs</span>{m0(t.cost_usd)}</span>
                 <span className={"tt-num tt-margin" + (margin <= -0.5 ? " neg" : margin >= 0.5 ? " pos" : "")}>
                   <span className="tt-k">Margin</span>

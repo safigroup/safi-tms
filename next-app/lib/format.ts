@@ -19,6 +19,12 @@ export const num = (n: number | string | null | undefined) =>
 
 export const lab = (s: string | null | undefined) => String(s || "").replace(/_/g, " ");
 
+// What a trip earned, in USD: its agreed freight plus the extra charges its
+// customer agreed to (trip_board.extras_usd). Every figure that adds up what
+// trips earned goes through this; the freight alone stays revenue_usd.
+export const earnedUsd = (t: { revenue_usd: number | string | null; extras_usd?: number | string | null }) =>
+  Number(t.revenue_usd || 0) + Number(t.extras_usd || 0);
+
 // A truck as invoices and Billing name it: its plate, with the company's
 // own name for it (the fleet number, its alias) in brackets --
 // "T 123 ABC (DH-05)". Either alone when the other is missing.

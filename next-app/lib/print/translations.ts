@@ -127,6 +127,7 @@ const STRINGS: Record<string, { en: string; fr: string }> = {
   nothing_unpaid: { en: "Nothing unpaid.", fr: "Aucune facture impayée." },
   // an extra charge on an invoice (detention, demurrage...)
   extra_charge: { en: "Extra charge", fr: "Frais supplémentaire" },
+  extra_charges_agreed: { en: "Extra charges", fr: "Frais supplémentaires" },
   // an invoice not raised yet (the Raise pop-up's preview)
   number_on_raising: { en: "Number given on raising", fr: "Numéro attribué à l'émission" },
 

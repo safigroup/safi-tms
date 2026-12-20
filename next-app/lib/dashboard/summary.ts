@@ -1,4 +1,4 @@
-import { dayIn, waitLabel } from "@/lib/format";
+import { dayIn, earnedUsd, waitLabel } from "@/lib/format";
 import type { ArInvoice, BillableTrip, BoardTrip, FxRate } from "@/lib/types";
 import { CYCLE_LABEL, periodLabel, periodicByCustomer, type PeriodTrip } from "@/lib/billing/periodic";
 
@@ -33,7 +33,7 @@ const inPeriod = (day: string | null, p: Period) => !!day && day >= p.from && da
 // truck reports use, so the two never disagree.
 export function tripMoney(board: BoardTrip[], p: Period) {
   const trips = board.filter((t) => inPeriod(t.actual_load_date, p));
-  const revenue = trips.reduce((s, t) => s + Number(t.revenue_usd || 0), 0);
+  const revenue = trips.reduce((s, t) => s + earnedUsd(t), 0);
   const costs = trips.reduce((s, t) => s + Number(t.cost_usd || 0), 0);
   return { trips: trips.length, revenue, costs, margin: revenue - costs, marginPct: revenue > 0 ? ((revenue - costs) / revenue) * 100 : null };
 }

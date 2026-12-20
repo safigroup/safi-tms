@@ -92,6 +92,9 @@ export type BoardTrip = {
   // The route's two ends, for "From -> To".
   origin: string;
   destination: string;
+  // Extra charges the customer agreed to, in USD (part of what the trip
+  // earned; margin_usd counts them). revenue_usd is the freight alone.
+  extras_usd: number;
 };
 
 // One row of a trip's history: a status change (logged by the database

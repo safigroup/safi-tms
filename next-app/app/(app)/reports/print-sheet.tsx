@@ -2,7 +2,7 @@
 
 import { Fragment, useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { m0, m2, n2, num, today } from "@/lib/format";
+import { earnedUsd, m0, m2, n2, num, today } from "@/lib/format";
 import { Letterhead, useCompany } from "@/lib/components/Company";
 import { TripLedgerBody } from "@/lib/components/TripLedgerBody";
 import { useCompanyTimeZone } from "@/lib/components/CompanyTimeZone";
@@ -99,6 +99,7 @@ export const WORDS = {
     payback: "Payback",
     tripsH: "Trips",
     tripsSub: (n: number) => `${plural(n, "trip", "trips")} loaded in this period, newest first`,
+    inclExtras: (amount: string) => `incl. ${amount} extras`,
     col: { trip: "Trip", route: "From → To", trailer: "Trailer", days: "Days", km: "Km", earned: "Earned", costs: "Costs", left: "Left", paid: "Paid" },
     total: "Total",
     soFar: "so far",
@@ -200,6 +201,7 @@ export const WORDS = {
     payback: "Retour sur investissement",
     tripsH: "Voyages",
     tripsSub: (n: number) => `${pluralFr(n, "voyage chargé", "voyages chargés")} sur la période, du plus récent au plus ancien`,
+    inclExtras: (amount: string) => `dont ${amount} de frais suppl.`,
     col: { trip: "Voyage", route: "Départ → Arrivée", trailer: "Remorque", days: "Jours", km: "Km", earned: "Recettes", costs: "Coûts", left: "Reste", paid: "Payé" },
     total: "Total",
     soFar: "en cours",
@@ -677,7 +679,7 @@ function TripsTable({ report, W, lang }: { report: TruckReport; W: Words; lang: 
   const paid = collectionFigures(report);
   const sum = (pick: (x: TripRow) => number) => rows.reduce((s, x) => s + pick(x), 0);
   const km = sum((x) => x.km ?? 0);
-  const earned = sum((x) => Number(x.trip.revenue_usd || 0));
+  const earned = sum((x) => earnedUsd(x.trip));
   const costs = sum((x) => Number(x.trip.cost_usd || 0));
   return (
     <div className="rp-sec">
@@ -716,7 +718,10 @@ function TripsTable({ report, W, lang }: { report: TruckReport; W: Words; lang: 
                   <td className="nowrap">{t.trailer_reg || "—"}</td>
                   <td className="num days">{d.main}{d.sub ? <span className="sub">{d.sub}</span> : null}</td>
                   <td className="num">{x.km ? whole(x.km) : "—"}</td>
-                  <td className="num">{n2(t.revenue_usd)}</td>
+                  <td className="num">
+                    {n2(earnedUsd(t))}
+                    {Number(t.extras_usd) > 0 ? <span className="sub">{W.inclExtras(n2(t.extras_usd))}</span> : null}
+                  </td>
                   <td className="num">{n2(t.cost_usd)}</td>
                   <td className={"num" + (margin <= -0.005 ? " neg" : "")}>
                     {acct2(margin)}

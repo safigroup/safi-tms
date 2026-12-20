@@ -1,5 +1,5 @@
 import { Fragment } from "react";
-import { dayIn, m2, n2, today } from "@/lib/format";
+import { dayIn, earnedUsd, m2, n2, today } from "@/lib/format";
 import { Letterhead, useCompany } from "@/lib/components/Company";
 import { t, catLabel, printDate, printSpan, statusLabel, type PrintLang } from "@/lib/print/translations";
 import type { BoardTrip, TripAllocation, TripCost, TripEvent } from "@/lib/types";
@@ -228,8 +228,9 @@ export function TripLedgerBody({
       </table>
       <div className="totals">
         <div><span>{t(lang, "revenue")}</span><span>{m2(trip.revenue_usd)}</span></div>
+        {Number(trip.extras_usd) > 0 ? <div><span>{t(lang, "extra_charges_agreed")}</span><span>{m2(trip.extras_usd)}</span></div> : null}
         <div><span>{t(lang, "total_costs")}</span><span>{m2(total)}</span></div>
-        <div className="due"><span>{t(lang, "margin")}</span><span>{m2(Number(trip.revenue_usd) - total)}</span></div>
+        <div className="due"><span>{t(lang, "margin")}</span><span>{m2(earnedUsd(trip) - total)}</span></div>
       </div>
       {/* Only once money has been allocated -- without any, every cost
           would just read as an unexplained overspend. */}

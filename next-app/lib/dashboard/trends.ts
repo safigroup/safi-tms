@@ -1,4 +1,4 @@
-import { dayIn } from "@/lib/format";
+import { dayIn, earnedUsd } from "@/lib/format";
 import { placeName, type BorderCrossing } from "@/lib/trips/timeline";
 import type { BoardTrip, Truck } from "@/lib/types";
 import { tripMoney } from "./summary";
@@ -60,7 +60,7 @@ export function marginByRoute(board: BoardTrip[], from: string, to: string) {
   for (const t of board.filter((x) => loadedIn(x, from, to))) {
     const r = byRoute.get(t.route_id) ?? { route_id: t.route_id, route: t.route, trips: 0, revenue: 0, costs: 0 };
     r.trips += 1;
-    r.revenue += Number(t.revenue_usd || 0);
+    r.revenue += earnedUsd(t);
     r.costs += Number(t.cost_usd || 0);
     byRoute.set(t.route_id, r);
   }
@@ -82,7 +82,7 @@ export function profitByTruck(board: BoardTrip[], trucks: Truck[], runningCosts:
   const rows = trucks
     .map((truck) => {
       const own = trips.filter((t) => t.truck_id === truck.id);
-      const revenue = own.reduce((s, t) => s + Number(t.revenue_usd || 0), 0);
+      const revenue = own.reduce((s, t) => s + earnedUsd(t), 0);
       const tripCosts = own.reduce((s, t) => s + Number(t.cost_usd || 0), 0);
       const running = runningCosts[truck.id] ?? 0;
       return { truck, trips: own.length, revenue, tripMargin: revenue - tripCosts, running, profit: revenue - tripCosts - running };

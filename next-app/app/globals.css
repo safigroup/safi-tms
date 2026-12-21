@@ -9507,3 +9507,267 @@ button.primary.dk-add {
     width: 100vw
   }
 }
+
+/* ===================================================================
+   The Estimator (app/(app)/estimates): one route's worked-out lines, the
+   fuel behind them, every route side by side, the fuel prices pop-up.
+   =================================================================== */
+.es-grid {
+  align-items: start
+}
+
+.es-side {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0
+}
+
+.es-lines {
+  list-style: none;
+  margin: 0;
+  padding: 0
+}
+
+.es-lines li {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--rule-soft)
+}
+
+.es-lines li.set .es-l::after {
+  content: "set by hand";
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--pill-warn-bg);
+  color: var(--waiting);
+  font: 600 10px var(--mono);
+  letter-spacing: .06em;
+  text-transform: uppercase
+}
+
+.es-l {
+  font-weight: 600;
+  font-size: 14px
+}
+
+.es-how {
+  font-size: 12.5px;
+  color: var(--ink-soft);
+  line-height: 1.4
+}
+
+.es-how b {
+  color: var(--ink);
+  font-weight: 600
+}
+
+.es-amt {
+  flex: none;
+  font: 600 14px var(--mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap
+}
+
+.es-rest {
+  align-items: center
+}
+
+.es-rest .bl-linkbtn {
+  text-align: left
+}
+
+.es-total {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 0 4px;
+  border-top: 2px solid var(--ink);
+  font-weight: 700;
+  font-size: 15px
+}
+
+.es-total b {
+  font-family: var(--mono)
+}
+
+.es-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 10px;
+  font-size: 13px;
+  color: #475467;
+  line-height: 1.45
+}
+
+.es-notes {
+  margin: 12px 0 0;
+  padding: 10px 14px 10px 30px;
+  border-radius: var(--radius-sm);
+  background: var(--pill-warn-bg);
+  border: 1px solid var(--pill-warn-border);
+  font-size: 13px;
+  color: #6b4d0a;
+  line-height: 1.45
+}
+
+.es-spark {
+  margin: 14px 0 0;
+  color: var(--stamp)
+}
+
+.es-spark svg {
+  display: block;
+  width: 100%;
+  max-width: 420px;
+  height: 48px
+}
+
+.es-spark figcaption {
+  font-size: 12px;
+  color: var(--ink-soft)
+}
+
+.es-fuel-basis {
+  margin: 0 0 10px;
+  font-size: 13px;
+  line-height: 1.45
+}
+
+.es-zones {
+  width: 100%;
+  border-collapse: collapse;
+  margin-bottom: 10px;
+  font-size: 13px
+}
+
+.es-zones th {
+  text-align: left;
+  padding: 6px 4px;
+  border-bottom: 1px solid var(--rule);
+  font: 600 10px var(--mono);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--ink-soft)
+}
+
+.es-zones td {
+  padding: 7px 4px;
+  border-bottom: 1px solid var(--rule-soft);
+  vertical-align: top
+}
+
+.es-zones .num {
+  text-align: right;
+  font-family: var(--mono);
+  white-space: nowrap
+}
+
+.es-all .rec-num.es-pos {
+  color: var(--settled)
+}
+
+.es-all .rec-num.es-neg {
+  color: var(--alert)
+}
+
+.es-foot {
+  font-size: 12.5px;
+  color: var(--ink-soft);
+  border-top: 1px solid var(--rule)
+}
+
+.es-dlg {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  padding: 18px 24px 24px
+}
+
+.es-dlg h3 {
+  margin: 0 0 6px;
+  font-family: var(--cond);
+  font-weight: 700;
+  font-size: 16px
+}
+
+.es-dlg .hint {
+  margin: 0 0 12px;
+  font-size: 13px;
+  line-height: 1.45
+}
+
+.es-prices {
+  list-style: none;
+  margin: 0 0 14px;
+  padding: 0;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sm)
+}
+
+.es-prices li {
+  display: grid;
+  grid-template-columns: 90px minmax(0, 1fr) auto;
+  gap: 2px 12px;
+  align-items: center;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--rule-soft);
+  font-size: 13.5px
+}
+
+.es-prices li:last-child {
+  border-bottom: none
+}
+
+.es-prices li .es-how {
+  grid-column: 2
+}
+
+.es-prices li > button,
+.es-prices li > span:last-child {
+  grid-column: 3;
+  grid-row: 1
+}
+
+.es-form button.primary {
+  width: auto;
+  padding: 10px 18px
+}
+
+.es-kmpl {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px
+}
+
+.es-kmpl .field {
+  flex: 0 1 260px
+}
+
+.es-kmpl .act {
+  margin-top: 22px
+}
+
+@media(max-width:640px) {
+  .es-dlg {
+    padding: 14px 16px 20px
+  }
+
+  .es-prices li {
+    grid-template-columns: minmax(0, 1fr) auto
+  }
+
+  .es-prices li .es-how,
+  .es-prices li > span:nth-child(2) {
+    grid-column: 1
+  }
+
+  .es-prices li > button,
+  .es-prices li > span:last-child {
+    grid-column: 2
+  }
+}

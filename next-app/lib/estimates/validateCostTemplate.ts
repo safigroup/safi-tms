@@ -1,12 +1,14 @@
 import "server-only";
 
-// Same trip-cost vocabulary as the Cost Docket (app/(app)/docket/page.tsx's
+// Same trip-cost vocabulary as the Cost Docket (app/(app)/docket/cats.ts's
 // CATS), minus driver_advance/driver_allowance -- those are per-driver-float
-// reimbursements, not something a route-level cost estimate predicts.
+// reimbursements -- and penalties: none of them something a route-level
+// cost estimate predicts.
 export const ESTIMATE_CATEGORIES = [
   "fuel", "border_fees", "customs_duty", "clearing_agent", "tolls",
   "weighbridge", "permits", "escort", "demurrage", "detention",
-  "repairs", "tyres", "police", "other",
+  "repairs", "tyres", "police", "parking", "offloading", "tracking",
+  "transfer_fees", "other",
 ];
 
 const BASES = ["per_trip", "per_tonne", "per_cbm", "per_km"];

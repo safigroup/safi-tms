@@ -46,9 +46,10 @@ export type PlacedBy = "return" | "location" | "date" | "none";
 
 export type LegGroup = { leg: Leg; costs: { cost: TripCost; by: PlacedBy }[]; totalUsd: number };
 
-// Paperwork done at a border: on the day a truck arrives or clears, these
-// count as at the border; fuel, food, tolls and the like as on the road.
-const BORDER_WORK = new Set(["border_fees", "customs_duty", "clearing_agent", "permits"]);
+// Paperwork done at a border, and its penalties (a late exit): on the day
+// a truck arrives or clears, these count as at the border; fuel, food,
+// tolls and the like as on the road.
+const BORDER_WORK = new Set(["border_fees", "customs_duty", "clearing_agent", "permits", "penalties"]);
 
 const norm = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim();
 // "Dar es Salaam, TZ" -> "Dar es Salaam".

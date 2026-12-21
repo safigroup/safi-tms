@@ -26,7 +26,8 @@ export const isRecordKind = (v: string): v is RecordKind => (RECORD_KINDS as str
 const ESTIMATE_CATS = [
   "fuel", "border_fees", "customs_duty", "clearing_agent", "tolls",
   "weighbridge", "permits", "escort", "demurrage", "detention",
-  "repairs", "tyres", "police", "other",
+  "repairs", "tyres", "police", "parking", "offloading", "tracking",
+  "transfer_fees", "other",
 ];
 const BASIS_LABEL: Record<RouteCostTemplateLine["basis"], string> = { per_trip: "trip", per_tonne: "tonne", per_cbm: "m³", per_km: "km" };
 const COUNTRY_LABEL: Record<string, string> = { ZM: "Zambia", TZ: "Tanzania", CD: "DR Congo", RW: "Rwanda", Other: "Other" };

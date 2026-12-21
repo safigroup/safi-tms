@@ -191,9 +191,13 @@ const STRINGS: Record<string, { en: string; fr: string }> = {
   per_cbm_suffix: { en: "/ m³", fr: "/ m³" },
   per_km_suffix: { en: "/ km", fr: "/ km" },
   estimate_disclaimer: {
-    en: "This estimate is based on our standard costs for this route. Actual costs may vary with fuel prices, border charges and exchange rates.",
-    fr: "Cette estimation repose sur nos coûts habituels pour cet itinéraire. Les coûts réels peuvent varier selon le prix du carburant, les frais de frontière et les taux de change.",
+    en: "Worked out from what our trips on this route and similar ones have cost, with fuel and currencies at today's prices. Actual costs may vary.",
+    fr: "Établie à partir du coût de nos voyages sur cet itinéraire et des itinéraires semblables, avec le carburant et les devises aux prix du jour. Les coûts réels peuvent varier.",
   },
+  // a route estimate's lines
+  at_border: { en: "At", fr: "À" },
+  other_places: { en: "other places", fr: "autres lieux" },
+  typical_range: { en: "Trips like this have cost", fr: "Les voyages semblables ont coûté" },
 };
 
 export function t(lang: PrintLang, key: keyof typeof STRINGS): string {

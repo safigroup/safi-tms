@@ -3,13 +3,16 @@ import { getAuthedOrgContext } from "@/lib/auth/getAuthedOrgContext";
 import { CAN_MANAGE_TRIPS } from "@/lib/auth/permissions";
 import { requestedCashAccount } from "@/lib/cashbook/server";
 
-// Several costs on one trip at once -- the Cost docket's "From past trips",
-// where an earlier trip's costs on the same road are recalled, edited and
-// added. Each line follows POST /api/trip-costs exactly (litres x price
-// worked out here, the latest rate on file frozen on the cost, the
-// cashbook account only from someone who can use the cashbook). Every
-// line is checked first and they go in together: one that can't be saved
-// stops the lot, and the answer says which line and why.
+// Several costs on one trip at once -- the Cost docket's Add costs:
+// "Several at once" (typed from the driver's sheet) and "Copy from a past
+// trip" (an earlier trip's costs on the same road, recalled and edited).
+// Each line follows POST /api/trip-costs exactly (litres x price worked out
+// here, the latest rate on file frozen on the cost, the cashbook account
+// only from someone who can use the cashbook). A fuel line may also give
+// its litres alone, with the amount as paid: the price a litre is then
+// worked out from them, for the record. Every line is checked first and
+// they go in together: one that can't be saved stops the lot, and the
+// answer says which line and why.
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const PAYERS = new Set(["driver_float", "office", "agent", "card"]);
 const IN_CASHBOOK = new Set(["office", "agent", "card"]);
@@ -60,6 +63,7 @@ export async function POST(request: Request) {
     const liters = Number(l.liters);
     const pricePerLiter = Number(l.pricePerLiter);
     const hasFuelBreakdown = Number.isFinite(liters) && liters > 0 && Number.isFinite(pricePerLiter) && pricePerLiter > 0;
+    const litersAlone = !hasFuelBreakdown && Number.isFinite(liters) && liters > 0;
     const amount = hasFuelBreakdown ? Math.round(liters * pricePerLiter * 100) / 100 : Number(l.amount);
     if (!category) return NextResponse.json({ error: `${where}: pick a category.`, line: i }, { status: 400 });
     if (!currency) return NextResponse.json({ error: `${where}: pick a currency.`, line: i }, { status: 400 });
@@ -74,8 +78,8 @@ export async function POST(request: Request) {
       location: text(l.location),
       description: text(l.description),
       paid_by: paidBy,
-      liters: hasFuelBreakdown ? liters : null,
-      price_per_liter: hasFuelBreakdown ? pricePerLiter : null,
+      liters: hasFuelBreakdown || litersAlone ? liters : null,
+      price_per_liter: hasFuelBreakdown ? pricePerLiter : litersAlone ? Math.round((amount / liters) * 10000) / 10000 : null,
       is_empty_return: l.emptyReturn === true,
       cash_account_id: IN_CASHBOOK.has(paidBy) ? requestedCashAccount(ctx.role, l.cashAccountId) : null,
     });

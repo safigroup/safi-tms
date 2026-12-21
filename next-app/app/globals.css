@@ -5110,9 +5110,11 @@ button.ops-tab.on .ops-tab-n {
 }
 
 /* revenue, costs and margin side by side */
+/* three figures, or four with the Cost docket's trip funds */
 .money-strip {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   gap: 1px;
   margin-top: 12px;
   background: var(--rule);
@@ -5878,6 +5880,7 @@ ul.list.board-list li .track {
 /* phones: the band's three figures as label-and-value rows */
 @media(max-width:560px) {
   .ops-band .money-strip {
+    grid-auto-flow: row;
     grid-template-columns: minmax(0, 1fr)
   }
 
@@ -8401,4 +8404,1106 @@ td.bl-neg .rec-num {
 
 .bl-agree .field {
   margin: 0
+}
+
+/* ===================================================================
+   The Cost docket (app/(app)/docket): the band with its trip switcher,
+   then each section -- Costs, Funds, Extra charges, Documents -- with its
+   own list and its own Add; costs grouped and foldable, one ⋯ menu a row;
+   the Add costs pop-up's grid, one-cost form and past-trip copy.
+   =================================================================== */
+.ops-band.dk-band {
+  overflow: visible
+}
+
+/* four figures (with the trip's funds) need the room, where the band
+   still has two columns */
+@container band (min-width: 900px) {
+  .dk-band .band-trip {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr)
+  }
+}
+
+/* narrower, the figures go under the trip, full width */
+@container band (max-width: 899px) {
+  .dk-band .band-trip {
+    grid-template-columns: minmax(0, 1fr)
+  }
+}
+
+.dk-band .money-strip .v {
+  white-space: nowrap;
+  font-size: 14px
+}
+
+.dk-band-top {
+  align-items: center
+}
+
+/* the trip switcher: a search over the open trips */
+.dk-switch {
+  position: relative;
+  flex: 1 1 420px;
+  max-width: 720px;
+  min-width: 0
+}
+
+.dk-switch-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border: 1px solid var(--band-line);
+  border-radius: var(--radius);
+  background: rgba(255, 255, 255, .06);
+  color: var(--band-ink);
+  font: 500 14px var(--sans);
+  text-align: left;
+  cursor: pointer
+}
+
+.dk-switch-btn:hover {
+  border-color: var(--band-ink)
+}
+
+.dk-switch-now {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis
+}
+
+.dk-switch-hint {
+  flex: none;
+  font: 500 11px var(--mono);
+  color: var(--band-soft)
+}
+
+.dk-switch-pop {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  min-width: min(520px, calc(100vw - 32px));
+  background: var(--card);
+  color: var(--ink);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-pop);
+  overflow: hidden
+}
+
+.dk-switch-pop input {
+  width: 100%;
+  box-sizing: border-box;
+  border: none;
+  border-bottom: 1px solid var(--rule);
+  padding: 13px 14px;
+  font: 14.5px var(--sans);
+  background: var(--field-bg);
+  color: var(--ink);
+  outline-offset: -2px
+}
+
+.dk-switch-list {
+  list-style: none;
+  margin: 0;
+  padding: 4px 0;
+  max-height: min(420px, 60vh);
+  overflow-y: auto
+}
+
+.dk-switch-list ul {
+  list-style: none;
+  margin: 0;
+  padding: 0
+}
+
+.dk-switch-group {
+  padding: 10px 14px 4px;
+  font: 600 10px var(--mono);
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: var(--ink-soft)
+}
+
+.dk-switch-opt {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0 10px;
+  padding: 8px 14px;
+  cursor: pointer;
+  font-size: 13.5px
+}
+
+.dk-switch-opt b {
+  font-family: var(--mono);
+  font-size: 12.5px
+}
+
+.dk-switch-opt.on {
+  background: var(--stamp-wash)
+}
+
+.dk-switch-opt.now b::after {
+  content: " ·  open";
+  font-family: var(--sans);
+  font-weight: 500;
+  color: var(--settled)
+}
+
+.dk-switch-sub {
+  grid-column: 2;
+  font-size: 12px;
+  color: var(--ink-soft)
+}
+
+.dk-switch-none {
+  padding: 14px;
+  color: var(--ink-soft);
+  font-size: 13.5px
+}
+
+/* a small menu: the band's Print ledger and ⋯, a cost's ⋯ */
+.dk-menu {
+  position: relative;
+  display: inline-flex
+}
+
+.dk-menu-pop {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 4px);
+  left: 0;
+  min-width: 190px;
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  background: var(--card);
+  color: var(--ink);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-pop)
+}
+
+.dk-menu-pop.right,
+.dk-row .dk-menu-pop {
+  left: auto;
+  right: 0
+}
+
+.dk-menu-pop button {
+  border: none;
+  background: none;
+  text-align: left;
+  padding: 9px 10px;
+  border-radius: 6px;
+  font: 500 13.5px var(--sans);
+  color: var(--ink);
+  cursor: pointer;
+  white-space: nowrap
+}
+
+.dk-menu-pop button:hover,
+.dk-menu-pop button:focus-visible {
+  background: var(--stamp-wash)
+}
+
+.dk-menu-pop button.bad {
+  color: var(--alert)
+}
+
+.dk-menu-note {
+  padding: 6px 10px 4px;
+  font-size: 11.5px;
+  color: var(--ink-soft)
+}
+
+.dk-more-btn {
+  min-width: 40px;
+  font-size: 16px
+}
+
+.dk-menu-btn {
+  width: 32px;
+  height: 32px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: none;
+  color: var(--ink-soft);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer
+}
+
+.dk-menu-btn:hover,
+.dk-menu-btn[aria-expanded="true"] {
+  border-color: var(--rule);
+  background: var(--card);
+  color: var(--ink)
+}
+
+/* the sections: tabs, and the section's Add on the right */
+.dk-sections {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--rule)
+}
+
+.dk-tabs {
+  display: flex;
+  gap: 2px;
+  overflow-x: auto
+}
+
+.dk-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 11px 14px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: none;
+  font: 500 14.5px var(--sans);
+  color: var(--ink-soft);
+  cursor: pointer;
+  white-space: nowrap
+}
+
+.dk-tabs button.on {
+  border-bottom-color: var(--stamp);
+  color: var(--ink);
+  font-weight: 600
+}
+
+.dk-badge {
+  min-width: 20px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--rule-soft);
+  color: var(--ink-soft);
+  font: 600 11.5px var(--mono);
+  text-align: center
+}
+
+.dk-badge.warn {
+  background: var(--pill-warn-bg);
+  color: var(--waiting)
+}
+
+button.primary.dk-add {
+  width: auto;
+  margin-bottom: 8px;
+  padding: 10px 18px
+}
+
+.dk-card {
+  background: var(--card);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-card)
+}
+
+.dk-pad {
+  padding: 18px 20px
+}
+
+.dk-empty {
+  padding: 28px 20px;
+  text-align: center;
+  color: var(--ink-soft);
+  font-size: 14px;
+  line-height: 1.5
+}
+
+/* the costs: tools, where the money went, the groups */
+.dk-costs {
+  display: flex;
+  flex-direction: column;
+  gap: 12px
+}
+
+.dk-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px
+}
+
+.dk-views {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px
+}
+
+.dk-views-k {
+  font-size: 12.5px;
+  color: var(--ink-soft);
+  margin-right: 2px
+}
+
+.dk-views .chip.on {
+  background: var(--stamp);
+  border-color: var(--stamp);
+  color: #fff
+}
+
+.dk-selbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--ink-soft)
+}
+
+.dk-catbar {
+  padding: 12px 14px;
+  background: var(--card);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  display: flex;
+  flex-direction: column;
+  gap: 9px
+}
+
+.dk-catbar-track {
+  display: flex;
+  height: 9px;
+  border-radius: 5px;
+  overflow: hidden;
+  background: var(--rule-soft)
+}
+
+.dk-catbar-key {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  font-size: 12.5px;
+  color: #475467
+}
+
+.dk-catbar-key li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px
+}
+
+.dk-catbar-key i {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px
+}
+
+.dk-catbar-key b {
+  color: var(--ink)
+}
+
+.dk-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 10px
+}
+
+.dk-group {
+  overflow: hidden
+}
+
+.dk-group-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 14px;
+  border: none;
+  background: #F3F0E9;
+  font: inherit;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer
+}
+
+.dk-group-head:disabled {
+  cursor: default;
+  background: var(--card);
+  color: var(--ink-soft)
+}
+
+.dk-group-head[aria-expanded="true"] {
+  border-bottom: 1px solid var(--rule)
+}
+
+.dk-caret {
+  flex: none;
+  width: 12px;
+  color: var(--ink-soft)
+}
+
+.dk-group-t {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px
+}
+
+.dk-group-t b {
+  font-size: 14.5px
+}
+
+.dk-group-t span,
+.dk-group-amt span {
+  font-size: 12.5px;
+  color: var(--ink-soft)
+}
+
+.dk-group.border .dk-group-t b::before {
+  content: "◦ ";
+  color: var(--waiting)
+}
+
+.dk-group-amt {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px
+}
+
+.dk-group-amt b {
+  font: 600 14px var(--mono);
+  font-variant-numeric: tabular-nums
+}
+
+/* a cost: date · what · paid by · as paid · USD · ⋯ */
+.dk-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0
+}
+
+.dk-row {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) 104px 150px 108px 36px;
+  align-items: start;
+  gap: 4px 12px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--rule-soft);
+  font-size: 13.5px
+}
+
+.dk-row.sel {
+  grid-template-columns: 22px 64px minmax(0, 1fr) 104px 150px 108px 4px
+}
+
+.dk-rows .dk-row:last-child {
+  border-bottom: none
+}
+
+.dk-row.going {
+  opacity: .4;
+  pointer-events: none;
+  transition: opacity .15s ease
+}
+
+.dk-date {
+  color: var(--ink-soft);
+  white-space: nowrap
+}
+
+.dk-what {
+  min-width: 0;
+  overflow-wrap: anywhere
+}
+
+.dk-what .pill {
+  margin-left: 6px
+}
+
+.dk-clip {
+  margin-left: 6px;
+  vertical-align: -1px;
+  color: var(--ink-soft)
+}
+
+.dk-sub {
+  display: block;
+  margin-top: 1px;
+  font-size: 12.5px;
+  color: var(--ink-soft)
+}
+
+.dk-paid {
+  color: #475467
+}
+
+.dk-native,
+.dk-usd {
+  text-align: right;
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap
+}
+
+.dk-native {
+  font-size: 12.5px;
+  color: var(--ink-soft)
+}
+
+.dk-usd {
+  font-weight: 600
+}
+
+.dk-hint {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--ink-soft)
+}
+
+.dk-total {
+  display: flex;
+  justify-content: space-between;
+  padding: 4px 14px;
+  font-size: 14px;
+  color: var(--ink-soft)
+}
+
+.dk-total b {
+  font: 600 15px var(--mono);
+  color: var(--ink)
+}
+
+.dk-funds .d-sec {
+  border-bottom: 1px solid var(--rule)
+}
+
+/* on a phone, Add costs stays at hand at the foot of the screen */
+.dk-dock {
+  display: none
+}
+
+/* the pop-ups */
+.rec-dialog.dk-dialog {
+  width: min(1080px, calc(100vw - 32px))
+}
+
+.rec-dialog.dk-dialog.narrow {
+  width: min(640px, calc(100vw - 32px))
+}
+
+.dk-dialog .bl-dbody {
+  display: flex;
+  flex-direction: column
+}
+
+.dk-modes {
+  /* never squeezed by a tall form under it */
+  flex: none;
+  display: flex;
+  gap: 4px;
+  margin: 16px 24px 0;
+  padding: 4px;
+  align-self: flex-start;
+  border-radius: var(--radius);
+  background: var(--rule-soft);
+  max-width: calc(100% - 48px);
+  overflow-x: auto
+}
+
+.dk-modes button {
+  padding: 8px 14px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  font: 500 13.5px var(--sans);
+  color: #475467;
+  cursor: pointer;
+  white-space: nowrap
+}
+
+.dk-modes button.on {
+  background: var(--field-bg);
+  box-shadow: 0 1px 2px rgba(16, 24, 40, .08);
+  color: var(--ink);
+  font-weight: 600
+}
+
+.dk-grid-form,
+.dk-one {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 24px 0
+}
+
+.dk-recall {
+  padding: 8px 8px 0
+}
+
+.dk-lead {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: #475467
+}
+
+.dk-grid-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius)
+}
+
+.dk-grid {
+  width: 100%;
+  min-width: 860px;
+  border-collapse: separate;
+  border-spacing: 0
+}
+
+.dk-grid th {
+  padding: 8px 6px;
+  background: #F3F0E9;
+  border-bottom: 1px solid var(--rule);
+  font: 600 10px var(--mono);
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+  text-align: left;
+  white-space: nowrap
+}
+
+.dk-grid th:nth-child(1) { width: 15% }
+.dk-grid th:nth-child(2) { width: 16% }
+.dk-grid th:nth-child(3) { width: 15% }
+.dk-grid th:nth-child(4) { width: 12% }
+.dk-grid th:nth-child(5) { width: 9% }
+.dk-grid th:nth-child(6) { width: 12% }
+.dk-grid th:nth-child(7) { width: 7% }
+.dk-grid th:nth-child(9) { width: 36px }
+
+.dk-grid th.num {
+  text-align: right
+}
+
+.dk-grid td {
+  padding: 3px 3px;
+  border-bottom: 1px solid var(--rule-soft);
+  vertical-align: middle;
+  position: relative
+}
+
+.dk-grid tbody tr:last-child td {
+  border-bottom: none
+}
+
+/* (as specific as the app's own input rule, so these win) */
+.dk-grid input:not([type="checkbox"]):not([type="radio"]),
+.dk-grid select {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 36px;
+  padding: 6px 7px;
+  border: 1px solid var(--rule-soft);
+  border-radius: 6px;
+  background: var(--field-bg);
+  font: 13.5px var(--sans);
+  color: var(--ink)
+}
+
+.dk-grid input.num:not([type="checkbox"]):not([type="radio"]) {
+  text-align: right;
+  font-family: var(--mono)
+}
+
+.dk-grid input:not([type="checkbox"]):not([type="radio"]):hover,
+.dk-grid select:hover {
+  border-color: var(--rule)
+}
+
+.dk-grid input:not([type="checkbox"]):not([type="radio"]):focus,
+.dk-grid select:focus {
+  border-color: var(--stamp);
+  outline: none;
+  box-shadow: 0 0 0 2px var(--stamp-wash)
+}
+
+.dk-grid input:not([type="checkbox"]):not([type="radio"]):disabled {
+  background: transparent;
+  border-color: transparent
+}
+
+.dk-grid tr.bad td {
+  background: var(--pill-bad-bg)
+}
+
+.dk-day {
+  display: block;
+  padding: 1px 4px 0;
+  text-align: right;
+  font: 500 10px var(--mono);
+  color: var(--ink-soft)
+}
+
+.dk-x {
+  width: 30px;
+  height: 30px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--ink-soft);
+  font-size: 17px;
+  cursor: pointer
+}
+
+.dk-x:hover {
+  background: var(--pill-bad-bg);
+  color: var(--alert)
+}
+
+.dk-problems {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+  color: var(--alert)
+}
+
+.act.sm.dk-more-rows {
+  align-self: flex-start
+}
+
+/* the pop-up's foot: what will be added, and the buttons; stays in view */
+.dk-dfoot {
+  position: sticky;
+  bottom: 0;
+  margin: auto -24px 0;
+  padding: 14px 24px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  border-top: 1px solid var(--rule);
+  background: var(--ground)
+}
+
+.dk-dfoot-sum {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-size: 12.5px;
+  color: var(--ink-soft)
+}
+
+.dk-dfoot-sum b {
+  font-size: 14.5px;
+  color: var(--ink)
+}
+
+.dk-dfoot button.primary,
+.dk-dfoot button.ghost {
+  width: auto;
+  margin: 0;
+  padding: 10px 18px
+}
+
+/* one cost: amount first, then chips */
+.dk-one-amt {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 140px;
+  gap: 10px
+}
+
+.dk-one-amt input:not([type="checkbox"]):not([type="radio"]) {
+  font: 600 20px var(--mono)
+}
+
+.dk-one-amt .field,
+.dk-one .field {
+  margin-bottom: 0
+}
+
+.dk-one-fx {
+  margin-top: -6px;
+  font-size: 12.5px;
+  color: var(--ink-soft)
+}
+
+.dk-one-fx b {
+  color: var(--ink)
+}
+
+.dk-fs {
+  margin: 0;
+  padding: 0;
+  border: none;
+  min-width: 0
+}
+
+.dk-fs legend {
+  padding: 0;
+  margin-bottom: 6px;
+  font: 600 10.5px var(--mono);
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: var(--ink-soft)
+}
+
+.dk-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px
+}
+
+.dk-chip,
+.dk-chips select.dk-chip-more,
+.dk-chips input.dk-chip-date:not([type="checkbox"]),
+.dk-chips input.dk-chip-text:not([type="checkbox"]) {
+  width: auto;
+  min-height: 38px;
+  padding: 0 13px;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: var(--field-bg);
+  font: 500 13.5px var(--sans);
+  color: var(--ink);
+  cursor: pointer
+}
+
+.dk-chips input.dk-chip-text:not([type="checkbox"]) {
+  width: 170px;
+  cursor: text
+}
+
+.dk-chips input.dk-chip-date:not([type="checkbox"]) {
+  cursor: text
+}
+
+.dk-chip.on,
+.dk-chips select.dk-chip-more.on,
+.dk-chips input.dk-chip-date.on:not([type="checkbox"]),
+.dk-chips input.dk-chip-text.on:not([type="checkbox"]) {
+  border-color: var(--stamp);
+  background: var(--stamp-wash);
+  color: var(--stamp);
+  font-weight: 600
+}
+
+.dk-seg {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding: 3px;
+  border-radius: var(--radius);
+  background: var(--rule-soft);
+  max-width: 520px
+}
+
+.dk-seg button {
+  min-height: 38px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  font: 500 13.5px var(--sans);
+  color: #475467;
+  cursor: pointer
+}
+
+.dk-seg button.on {
+  background: var(--field-bg);
+  box-shadow: 0 1px 2px rgba(16, 24, 40, .08);
+  color: var(--ink);
+  font-weight: 600
+}
+
+.dk-more {
+  align-self: flex-start;
+  border: none;
+  background: none;
+  padding: 4px 0;
+  font: 500 13.5px var(--sans);
+  color: var(--stamp);
+  cursor: pointer
+}
+
+.dk-more-body {
+  padding: 12px 14px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--field-bg)
+}
+
+@media(max-width:760px) {
+  .dk-row,
+  .dk-row.sel {
+    grid-template-columns: minmax(0, 1fr) auto 32px;
+    gap: 2px 10px
+  }
+
+  .dk-row.sel {
+    grid-template-columns: 22px minmax(0, 1fr) auto
+  }
+
+  .dk-row .dk-date {
+    grid-column: 1;
+    grid-row: 2;
+    font-size: 12.5px
+  }
+
+  .dk-row.sel .dk-date {
+    grid-column: 2
+  }
+
+  .dk-row .dk-what {
+    grid-column: 1;
+    grid-row: 1
+  }
+
+  .dk-row.sel .dk-what {
+    grid-column: 2
+  }
+
+  .dk-row .dk-paid {
+    grid-column: 1;
+    grid-row: 3;
+    font-size: 12.5px;
+    color: var(--ink-soft)
+  }
+
+  .dk-row.sel .dk-paid {
+    grid-column: 2
+  }
+
+  .dk-row .dk-usd {
+    grid-column: 2;
+    grid-row: 1
+  }
+
+  .dk-row.sel .dk-usd {
+    grid-column: 3
+  }
+
+  .dk-row .dk-native {
+    grid-column: 2;
+    grid-row: 2
+  }
+
+  .dk-row.sel .dk-native {
+    grid-column: 3
+  }
+
+  .dk-row > .dk-menu,
+  .dk-row > .dk-menu-btn {
+    grid-column: 3;
+    grid-row: 1 / span 2
+  }
+
+  .dk-row.sel > input {
+    grid-row: 1 / span 2
+  }
+
+  .dk-row.sel > span:last-child {
+    display: none
+  }
+
+  button.primary.dk-add {
+    display: none
+  }
+
+  .dk-dock {
+    position: sticky;
+    bottom: 0;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 14px -22px 0;
+    padding: 12px 22px calc(12px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--rule);
+    background: var(--card);
+    box-shadow: 0 -6px 16px -10px rgba(16, 24, 40, .25)
+  }
+
+  .dk-dock > div {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    font-size: 12px;
+    color: var(--ink-soft)
+  }
+
+  .dk-dock b {
+    font: 600 15px var(--mono);
+    color: var(--ink)
+  }
+
+  .dk-dock button.primary {
+    width: auto;
+    padding: 12px 20px
+  }
+
+  .dk-catbar-key {
+    gap: 3px 12px;
+    font-size: 12px
+  }
+
+  .dk-views-k {
+    display: none
+  }
+
+  .dk-grid-form,
+  .dk-one {
+    padding: 12px 16px 0
+  }
+
+  .dk-modes {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-self: stretch;
+    margin: 12px 16px 0;
+    max-width: none
+  }
+
+  .dk-modes button {
+    padding: 7px 4px;
+    font-size: 13px;
+    line-height: 1.25;
+    white-space: normal
+  }
+
+  .dk-dfoot {
+    margin: auto -16px 0;
+    padding: 12px 16px calc(12px + env(safe-area-inset-bottom))
+  }
+
+  .dk-dfoot .rec-btns {
+    width: 100%
+  }
+
+  .dk-dfoot .rec-btns button {
+    flex: 1
+  }
+
+  .dk-one-amt {
+    grid-template-columns: minmax(0, 1fr) 110px
+  }
+}
+
+/* a phone: the pop-ups take the whole screen, as Billing's do */
+@media(max-width:640px) {
+  .rec-dialog.dk-dialog,
+  .rec-dialog.dk-dialog.narrow {
+    width: 100vw
+  }
 }

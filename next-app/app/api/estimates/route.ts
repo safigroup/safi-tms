@@ -3,11 +3,13 @@ import { getAuthedOrgContext } from "@/lib/auth/getAuthedOrgContext";
 import { CAN_EDIT_COMMERCIAL } from "@/lib/auth/permissions";
 import { today } from "@/lib/format";
 import { fromRow, refreshEstimates, type SavedEstimate } from "@/lib/estimates/store";
+import { officialStatus } from "@/lib/fuel/official";
 
 // The Estimator's figures: each route's latest saved estimate, the one from
 // about a week before (to show what changed), the fuel prices and settings
-// behind them, and -- with ?route= -- that route's estimates over the last
-// 90 days. If nothing has been saved for today yet (a new company, or the
+// behind them (the company's own, and the official ones with how the last
+// check for a new notice went), and -- with ?route= -- that route's
+// estimates over the last 90 days. If nothing has been saved for today yet (a new company, or the
 // daily job hasn't run), they're worked out first.
 const WEEK_DAYS = 7;
 const HISTORY_DAYS = 90;
@@ -57,9 +59,10 @@ export async function GET(request: Request) {
     if (gap >= WEEK_DAYS && !weekBefore.has(r.route_id)) weekBefore.set(r.route_id, { computedOn: r.computed_on, totalUsd: r.total_usd === null ? null : Number(r.total_usd) });
   }
 
-  const [fuel, settings] = await Promise.all([
-    ctx.admin.from("fuel_prices").select("id, org_id, country, place, price, currency, effective_on, source, note, created_at").or(`org_id.eq.${ctx.orgId},org_id.is.null`).order("effective_on", { ascending: false }).limit(60),
+  const [fuel, settings, official] = await Promise.all([
+    ctx.admin.from("fuel_prices").select("id, org_id, country, place, price, currency, effective_on, source, note, created_at").eq("org_id", ctx.orgId).order("effective_on", { ascending: false }).limit(60),
     ctx.admin.from("estimate_settings").select("km_per_litre, updated_at").eq("org_id", ctx.orgId).maybeSingle(),
+    officialStatus(ctx.admin),
   ]);
 
   return NextResponse.json({
@@ -70,7 +73,8 @@ export async function GET(request: Request) {
     history: routeId
       ? ((rows ?? []) as Row[]).filter((r) => r.route_id === routeId).map((r) => ({ computedOn: r.computed_on, totalUsd: r.total_usd === null ? null : Number(r.total_usd) })).reverse()
       : [],
-    fuelPrices: (fuel.data ?? []).map((f) => ({ ...f, price: Number(f.price), mine: f.org_id === ctx.orgId })),
+    fuelPrices: (fuel.data ?? []).map((f) => ({ ...f, price: Number(f.price), mine: true })),
+    official,
     kmPerLitre: settings.data?.km_per_litre === null || settings.data?.km_per_litre === undefined ? null : Number(settings.data.km_per_litre),
   });
 }

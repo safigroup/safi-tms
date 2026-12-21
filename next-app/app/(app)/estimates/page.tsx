@@ -23,10 +23,23 @@ import { pickRateCard } from "@/lib/rates/pickRateCard";
 // today's diesel prices and every currency at today's rate
 // (lib/estimates/model.ts, saved by /api/cron/route-estimates). One route
 // in full -- each line and where it comes from, the fuel behind it, the
-// margin at a customer's rate -- or every route side by side. Diesel prices
-// and the fleet's km per litre are entered under "Fuel prices".
+// margin at a customer's rate -- or every route side by side. Under "Fuel
+// prices": the official diesel prices fetched each morning (EWURA, ERB) and
+// how the last check went, prices of the company's own, and the fleet's km
+// per litre.
 
 type FuelPriceRow = { id: string; org_id: string | null; country: string; place: string | null; price: number; currency: string; effective_on: string; source: string; note: string | null; mine: boolean };
+// as /api/estimates gives it (lib/fuel/official.ts)
+type OfficialStatus = {
+  source: "ewura" | "erb";
+  name: string;
+  country: string;
+  currency: string;
+  reference: string;
+  latest: { effectiveOn: string; places: number; referencePrice: number | null; note: string | null } | null;
+  previous: { effectiveOn: string; referencePrice: number | null } | null;
+  lastCheck: { checkedAt: string; outcome: "new" | "unchanged" | "failed" | "refused"; noticeTitle: string | null; noticeUrl: string | null; effectiveOn: string | null; readBy: string | null; detail: string | null } | null;
+};
 type Api = {
   today: string;
   canEdit: boolean;
@@ -34,6 +47,7 @@ type Api = {
   weekBefore: Record<string, { computedOn: string; totalUsd: number | null }>;
   history: { computedOn: string; totalUsd: number | null }[];
   fuelPrices: FuelPriceRow[];
+  official: OfficialStatus[];
   kmPerLitre: number | null;
 };
 
@@ -49,6 +63,22 @@ const CONFIDENCE: Record<SavedEstimate["confidence"], { label: string; cls: stri
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const day = (iso: string) => `${Number(iso.slice(8, 10))} ${MONTHS[Number(iso.slice(5, 7)) - 1]}`;
 const pct = (a: number, b: number) => `${a >= b ? "+" : "−"}${Math.abs(((a - b) / b) * 100).toFixed(1)}%`;
+const SOURCE_PRICE: Record<string, string> = { ewura: "EWURA cap", erb: "ERB pump price" };
+// a notice more than this old means the regulator's next one is late, or
+// wasn't found
+const OFFICIAL_LATE_DAYS = 40;
+const daysOld = (iso: string, todayIso: string) => Math.round((Date.parse(todayIso + "T00:00:00Z") - Date.parse(iso + "T00:00:00Z")) / 86_400_000);
+const n2 = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 2 });
+// "Dar es Salaam 78% · Mbeya 18%"
+const placesLine = (places: { place: string; share: number }[] | null | undefined) =>
+  places && places.length > 1 ? places.map((p) => `${p.place} ${Math.round(p.share * 100)}%`).join(" · ") : places?.length === 1 && places[0].place !== "National" ? places[0].place : "";
+function priceFromText(z: SavedEstimate["fuel"]["zones"][number]) {
+  if (z.priceFrom === "entered") return `entered, from ${day(z.priceAsOf!)}`;
+  if (z.priceFrom === "official") return `${SOURCE_PRICE[z.priceSource ?? ""] ?? "official"}, from ${day(z.priceAsOf!)}`;
+  if (z.priceFrom === "paid lately") return "what drivers paid lately";
+  if (z.priceFrom === "paid earlier") return `paid ${day(z.priceAsOf!)}`;
+  return "—";
+}
 
 function basedOn(e: SavedEstimate) {
   if (e.confidence === "none") return "no trips with costs yet";
@@ -370,13 +400,13 @@ function FuelCard({ est, onPrices }: { est: SavedEstimate; onPrices: () => void 
                   <td>{CURRENCY_PLACE[z.currency] ?? z.currency}</td>
                   <td className="num">{Math.round(z.share * 100)}%</td>
                   <td className="num">{z.price !== null ? <>{z.price.toLocaleString("en-US", { maximumFractionDigits: 2 })} {z.priceCurrency}<div className="es-how">{m2(z.priceUsd ?? 0)}</div></> : "—"}</td>
-                  <td className="es-how">{z.priceFrom === "entered" ? `entered, from ${day(z.priceAsOf!)}` : z.priceFrom === "paid lately" ? "what drivers paid lately" : z.priceFrom === "paid earlier" ? `paid ${day(z.priceAsOf!)}` : "—"}</td>
+                  <td className="es-how">{priceFromText(z)}{placesLine(z.places) ? <div>{placesLine(z.places)}</div> : null}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         ) : null}
-        <button type="button" className="bl-linkbtn" onClick={onPrices}>Enter today&apos;s official diesel prices</button>
+        <button type="button" className="bl-linkbtn" onClick={onPrices}>Diesel prices and fuel use</button>
       </div>
     </div>
   );
@@ -444,13 +474,33 @@ function FuelPricesDialog({ api, currencies, onClose, onChanged }: { api: Api; c
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // the latest price per country, and what each was before
+  // the company's latest own price per country
   const latest = new Map<string, FuelPriceRow>();
   for (const p of api.fuelPrices) if (!latest.has(p.country)) latest.set(p.country, p);
+  const officialFor = new Map(api.official.map((o) => [o.country, o]));
   // what drivers paid lately, as the estimates use it
   const paid = new Map<string, { price: number; currency: string; from: string }>();
   for (const e of api.estimates) for (const z of e.fuel.zones) {
-    if (z.priceFrom && z.priceFrom !== "entered" && z.price !== null && !paid.has(z.currency)) paid.set(z.currency, { price: z.price, currency: z.priceCurrency!, from: z.priceFrom });
+    if ((z.priceFrom === "paid lately" || z.priceFrom === "paid earlier") && z.price !== null && !paid.has(z.currency)) paid.set(z.currency, { price: z.price, currency: z.priceCurrency!, from: z.priceFrom });
+  }
+
+  async function checkNow() {
+    setBusy(true);
+    setError(null);
+    const res = await fetch("/api/estimates/fuel-prices/check", { method: "POST" }).catch(() => null);
+    const out = res ? await res.json().catch(() => ({})) : {};
+    setBusy(false);
+    if (!res?.ok) {
+      setError(out.error || "Couldn't check. Try again.");
+      return;
+    }
+    const results: { source: string; outcome: string }[] = out.results ?? [];
+    const fresh = results.filter((r) => r.outcome === "new").map((r) => (r.source === "ewura" ? "EWURA" : "ERB"));
+    if (!results.length) toast("Checked a few minutes ago; nothing new since");
+    else if (fresh.length) toast.success(`New prices from ${fresh.join(" and ")} saved; the estimates are worked out again`);
+    else if (results.some((r) => r.outcome === "failed" || r.outcome === "refused")) toast.error("Something couldn't be checked: see below");
+    else toast("No new notice yet");
+    await onChanged();
   }
   const measured = api.estimates.find((e) => e.fuel.litresPer100Km !== null)?.fuel;
 
@@ -488,17 +538,57 @@ function FuelPricesDialog({ api, currencies, onClose, onChanged }: { api: Api; c
       <div className="es-dlg">
         {error ? <div className="note bad" role="alert">{error}</div> : null}
         <section>
-          <h3>Diesel prices</h3>
-          <p className="hint">Each route&apos;s fuel is priced where it&apos;s bought: the latest price entered here for that country, else what drivers paid at the pump in the last 60 days. Enter the official caps when they change: EWURA&apos;s for Tanzania (each month), ERB&apos;s for Zambia.</p>
+          <h3>Official prices</h3>
+          <p className="hint">Checked every morning on the regulators&apos; websites: EWURA&apos;s cap prices for Tanzania, a price per town, and ERB&apos;s pump price for Zambia. A route&apos;s fuel bought in Tanzania is priced at the towns its trucks fill up in.</p>
+          <ul className="es-official">
+            {api.official.map((o) => {
+              const c = o.lastCheck;
+              const late = o.latest ? daysOld(o.latest.effectiveOn, api.today) > OFFICIAL_LATE_DAYS : true;
+              const trouble = c && (c.outcome === "failed" || c.outcome === "refused");
+              return (
+                <li key={o.source}>
+                  <div className="es-official-head">
+                    <b>{COUNTRY_NAME[o.country] ?? o.country}</b>
+                    <span className="es-how">{o.name}</span>
+                  </div>
+                  {o.latest ? (
+                    <div>
+                      {o.latest.referencePrice !== null ? <>{n2(o.latest.referencePrice)} {o.currency} a litre{o.source === "ewura" ? ` in ${o.reference}` : ""}</> : `${o.latest.places} prices`}
+                      {" · "}from {day(o.latest.effectiveOn)}
+                      {o.source === "ewura" ? ` · ${o.latest.places} town${o.latest.places === 1 ? "" : "s"}` : ""}
+                      {o.previous?.referencePrice && o.latest.referencePrice !== null ? <span className="es-how"> · {pct(o.latest.referencePrice, o.previous.referencePrice)} on {day(o.previous.effectiveOn)}</span> : null}
+                    </div>
+                  ) : <div className="es-how">None fetched yet.</div>}
+                  {c ? (
+                    <div className={trouble ? "es-official-warn" : "es-how"}>
+                      {c.outcome === "new" ? "New notice saved" : c.outcome === "unchanged" ? "No newer notice" : c.outcome === "refused" ? "Not saved" : "Couldn't check"}
+                      {" · checked "}{new Date(c.checkedAt).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone })}
+                      {c.readBy === "claude" ? " · read by Claude" : ""}
+                      {trouble && c.detail ? <>: {c.detail}</> : null}
+                      {trouble && c.noticeUrl ? <> · <a href={c.noticeUrl} target="_blank" rel="noreferrer">open the notice</a></> : null}
+                    </div>
+                  ) : <div className="es-how">Not checked yet.</div>}
+                  {late && !trouble && o.latest ? <div className="es-official-warn">No newer notice since {day(o.latest.effectiveOn)}: {o.name} may be late, or its site has changed. Enter the price below if you have it.</div> : null}
+                </li>
+              );
+            })}
+          </ul>
+          {api.canEdit ? <button type="button" className="act" disabled={busy} onClick={checkNow}>{busy ? "Checking…" : "Check now"}</button> : null}
+        </section>
+        <section>
+          <h3>Prices of your own</h3>
+          <p className="hint">A price you enter for a country is used instead of the official one, until a newer official notice comes out. Without either, fuel is priced at what drivers paid at the pump in the last 60 days.</p>
           <ul className="es-prices">
             {COUNTRIES.filter(([c]) => latest.has(c) || ["TZ", "ZM", "CD"].includes(c)).map(([c, name]) => {
               const p = latest.get(c);
               const cur = c === "TZ" ? "TZS" : c === "ZM" ? "ZMW" : "USD";
               const pd = paid.get(cur);
+              const o = officialFor.get(c);
+              const superseded = p && o?.latest && o.latest.effectiveOn > p.effective_on;
               return (
                 <li key={c}>
                   <b>{name}</b>
-                  <span>{p ? <>{Number(p.price).toLocaleString("en-US")} {p.currency} a litre{p.place ? ` · ${p.place}` : ""} · from {day(p.effective_on)}{p.note ? ` · ${p.note}` : ""}</> : "none entered"}</span>
+                  <span>{p ? <>{Number(p.price).toLocaleString("en-US")} {p.currency} a litre{p.place ? ` · ${p.place}` : ""} · from {day(p.effective_on)}{p.note ? ` · ${p.note}` : ""}{superseded ? <span className="es-how"> · the newer {o!.name} price is used</span> : null}</> : "none entered"}</span>
                   <span className="es-how">{pd ? `drivers paid ${pd.price.toLocaleString("en-US", { maximumFractionDigits: 2 })} ${pd.currency} ${pd.from === "paid lately" ? "lately" : "earlier"}` : ""}</span>
                   {p && p.mine && api.canEdit ? <button type="button" className="act sm" disabled={busy} onClick={() => send(`/api/estimates/fuel-prices/${p.id}`, "DELETE")}>Take back</button> : <span />}
                 </li>
@@ -533,7 +623,7 @@ function FuelPricesDialog({ api, currencies, onClose, onChanged }: { api: Api; c
               </div>
               <div className="field">
                 <label htmlFor="fpNote">Note (optional)</label>
-                <input id="fpNote" type="text" placeholder="e.g. EWURA cap, December" value={note} onChange={(e) => setNote(e.target.value)} />
+                <input id="fpNote" type="text" placeholder="e.g. our supplier's price" value={note} onChange={(e) => setNote(e.target.value)} />
               </div>
               <button type="submit" className="primary" disabled={busy || !(Number(price) > 0)}>{busy ? "Saving…" : "Save the price"}</button>
             </form>

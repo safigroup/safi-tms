@@ -9733,6 +9733,42 @@ button.primary.dk-add {
   grid-row: 1
 }
 
+.es-official {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sm)
+}
+
+.es-official li {
+  display: grid;
+  gap: 3px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--rule-soft);
+  font-size: 13.5px;
+  line-height: 1.4
+}
+
+.es-official li:last-child {
+  border-bottom: none
+}
+
+.es-official-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px
+}
+
+.es-official-warn {
+  color: var(--alert);
+  font-size: 13px
+}
+
+.es-official-warn a {
+  color: inherit
+}
+
 .es-form button.primary {
   width: auto;
   padding: 10px 18px

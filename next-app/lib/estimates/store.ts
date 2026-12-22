@@ -11,11 +11,16 @@ import { estimateRoutes, type ModelInput, type RouteEstimate, type SavedEstimate
 
 // Trips whose costs are all in: delivered or later.
 const DONE = ["delivered", "pod_received", "invoiced", "closed"];
+// Official prices this far back are enough to find the newest of each
+// regulator's (they're monthly).
+const OFFICIAL_LOOKBACK_DAYS = 200;
 
 export type { SavedEstimate };
 
 export async function loadModelInput(admin: SupabaseClient, orgId: string, today: string): Promise<{ input: ModelInput; error: string | null }> {
-  const [routes, trips, costs, fx, fuel, settings, overrides] = await Promise.all([
+  const officialSince = new Date(Date.parse(today + "T00:00:00Z") - OFFICIAL_LOOKBACK_DAYS * 86_400_000).toISOString().slice(0, 10);
+  type FuelRow = { country: string; place: string | null; price: number; currency: string; effective_on: string; source: string };
+  const [routes, trips, costs, fx, fuel, official, settings, overrides] = await Promise.all([
     admin.from("routes").select("id, name, distance_km, borders").eq("org_id", orgId),
     allRows<{ id: string; route_id: string; borders: string[] | null; revenue_amount: number | null; tonnage: number | null; volume_cbm: number | null }>((lo, hi) =>
       admin.from("trips").select("id, route_id, borders, revenue_amount, tonnage, volume_cbm").eq("org_id", orgId).in("status", DONE).order("id").range(lo, hi),
@@ -30,12 +35,16 @@ export async function loadModelInput(admin: SupabaseClient, orgId: string, today
         .range(lo, hi),
     ),
     admin.from("fx_rates").select("currency, rate_to_usd, effective_on").eq("org_id", orgId).order("effective_on", { ascending: false }),
-    // the company's own prices, and official ones shared by all
-    admin.from("fuel_prices").select("country, place, price, currency, effective_on, source, org_id").or(`org_id.eq.${orgId},org_id.is.null`),
+    // the company's own prices, and the recent official ones shared by all
+    // (a price per town: a few hundred a month)
+    admin.from("fuel_prices").select("country, place, price, currency, effective_on, source").eq("org_id", orgId),
+    allRows<FuelRow>((lo, hi) =>
+      admin.from("fuel_prices").select("country, place, price, currency, effective_on, source").is("org_id", null).gte("effective_on", officialSince).order("id").range(lo, hi),
+    ),
     admin.from("estimate_settings").select("km_per_litre").eq("org_id", orgId).maybeSingle(),
     admin.from("route_cost_templates").select("route_id, category, amount, basis").eq("org_id", orgId),
   ]);
-  const error = routes.error?.message ?? trips.error ?? costs.error ?? fx.error?.message ?? fuel.error?.message ?? settings.error?.message ?? overrides.error?.message ?? null;
+  const error = routes.error?.message ?? trips.error ?? costs.error ?? fx.error?.message ?? fuel.error?.message ?? official.error ?? settings.error?.message ?? overrides.error?.message ?? null;
 
   const ratesToUsd: Record<string, number> = {};
   for (const r of fx.data ?? []) if (!(r.currency in ratesToUsd)) ratesToUsd[r.currency] = Number(r.rate_to_usd);
@@ -59,11 +68,10 @@ export async function loadModelInput(admin: SupabaseClient, orgId: string, today
         incurred_on: c.incurred_on,
       })),
       ratesToUsd,
-      // a company's own price for a country comes before an official one
-      // of the same date
-      fuelPrices: (fuel.data ?? [])
-        .sort((a, b) => (a.org_id ? 0 : 1) - (b.org_id ? 0 : 1))
-        .map((f) => ({ country: f.country, place: f.place, price: Number(f.price), currency: f.currency, effective_on: f.effective_on, source: f.source })),
+      fuelPrices: [
+        ...((fuel.data ?? []) as FuelRow[]).map((f) => ({ ...f, price: Number(f.price), official: false })),
+        ...official.rows.map((f) => ({ ...f, price: Number(f.price), official: true })),
+      ],
       kmPerLitreSetting: num(settings.data?.km_per_litre),
       overrides: (overrides.data ?? []).map((o) => ({ route_id: o.route_id, category: o.category, amount: Number(o.amount), basis: o.basis })),
     },

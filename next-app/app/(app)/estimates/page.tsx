@@ -13,8 +13,9 @@ import { PageBand } from "@/lib/components/PageBand";
 import { AppDialog } from "@/lib/components/Dialog";
 import { estimateTripCost, type CostTemplateLine } from "@/lib/estimates/estimateTripCost";
 import type { EstimateLine, SavedEstimate } from "@/lib/estimates/model";
+import { explainChange } from "@/lib/estimates/change";
 import { t, catLabel, printDate, type PrintLang } from "@/lib/print/translations";
-import type { Customer, Route } from "@/lib/types";
+import type { Customer, Route, Truck } from "@/lib/types";
 import { useCompanyTimeZone } from "@/lib/components/CompanyTimeZone";
 import { pickRateCard } from "@/lib/rates/pickRateCard";
 
@@ -26,7 +27,10 @@ import { pickRateCard } from "@/lib/rates/pickRateCard";
 // margin at a customer's rate -- or every route side by side. Under "Fuel
 // prices": the official diesel prices fetched each morning (EWURA, ERB) and
 // how the last check went, prices of the company's own, and the fleet's km
-// per litre.
+// per litre. Costs can be shown as trip costs or as the full cost, with the
+// route's share of owning costs; "What changed" explains a move since a
+// day, a week or a month before; "Fuel by truck" ranks the trucks' fuel use,
+// and picking a truck prices a route's fuel at its rate.
 
 type FuelPriceRow = { id: string; org_id: string | null; country: string; place: string | null; price: number; currency: string; effective_on: string; source: string; note: string | null; mine: boolean };
 // as /api/estimates gives it (lib/fuel/official.ts)
@@ -40,16 +44,51 @@ type OfficialStatus = {
   previous: { effectiveOn: string; referencePrice: number | null } | null;
   lastCheck: { checkedAt: string; outcome: "new" | "unchanged" | "failed" | "refused"; noticeTitle: string | null; noticeUrl: string | null; effectiveOn: string | null; readBy: string | null; detail: string | null } | null;
 };
+type TruckFuelRow = { truckId: string; computedOn: string; trips: number; measuredTrips: number; litresPer100Km: number | null; fleetLitresPer100Km: number | null; vsFleet: number | null; lastTripOn: string | null };
 type Api = {
   today: string;
   canEdit: boolean;
+  salariesHidden: boolean;
   estimates: SavedEstimate[];
   weekBefore: Record<string, { computedOn: string; totalUsd: number | null }>;
   history: { computedOn: string; totalUsd: number | null }[];
+  compare: Partial<Record<"day" | "week" | "month", SavedEstimate>>;
   fuelPrices: FuelPriceRow[];
   official: OfficialStatus[];
   kmPerLitre: number | null;
+  truckFuel: TruckFuelRow[];
 };
+type Basis = "trip" | "full";
+type View = "route" | "all" | "trucks";
+
+// A truck's fuel use against other trucks on the same routes, where it's
+// measured: the factor its route fuel is priced at (1.12 = 12% more litres).
+const MIN_TRUCK_TRIPS = 3;
+const truckFactor = (row: TruckFuelRow | undefined) =>
+  row && row.vsFleet !== null && row.measuredTrips >= MIN_TRUCK_TRIPS ? 1 + row.vsFleet : null;
+// trucks burning this much more than the fleet are worth a look
+const HIGH_USE = 0.15;
+const OWNING_LABEL: Record<string, string> = { driver_salary: "Driver salaries", insurance: "Insurance", licensing: "Licences", maintenance: "Maintenance", depreciation: "Depreciation", tyres: "Tyres", repairs: "Repairs", other: "Other truck costs" };
+const truckName = (t: Truck | undefined) => (t ? (t.fleet_no ? `${t.fleet_no} · ${t.horse_reg}` : t.horse_reg) : "a truck");
+const monthYear = (iso: string) => `${MONTHS[Number(iso.slice(5, 7)) - 1]} ${iso.slice(0, 4)}`;
+
+// What's shown for a route: the saved estimate, with the picked truck's
+// fuel use and, for the full cost, the route's share of owning costs.
+function shownCost(est: SavedEstimate | null, basis: Basis, factor: number | null) {
+  if (!est || est.totalUsd === null) return null;
+  const fuelLine = est.lines.find((l) => l.key === "fuel");
+  const fuelAdj = factor !== null && fuelLine ? Math.round(fuelLine.usd * (factor - 1) * 100) / 100 : 0;
+  const owning = basis === "full" ? est.owning?.usd ?? 0 : 0;
+  const add = fuelAdj + owning;
+  return {
+    trip: Math.round((est.totalUsd + fuelAdj) * 100) / 100,
+    total: Math.round((est.totalUsd + add) * 100) / 100,
+    low: est.lowUsd !== null ? est.lowUsd + add : null,
+    high: est.highUsd !== null ? est.highUsd + add : null,
+    fuelAdj,
+    owning,
+  };
+}
 
 const COUNTRIES: [string, string][] = [["TZ", "Tanzania"], ["ZM", "Zambia"], ["CD", "DR Congo"], ["RW", "Rwanda"], ["UG", "Uganda"], ["KE", "Kenya"], ["BI", "Burundi"], ["MW", "Malawi"]];
 const COUNTRY_NAME = Object.fromEntries(COUNTRIES);
@@ -94,7 +133,17 @@ export default function EstimatesPage() {
   const router = useRouter();
   // ?route=, ?tonnage= open it filled in (Quote requests -> Make an estimate); ?view=all, every route.
   const searchParams = useSearchParams();
-  const [view, setView] = useState<"route" | "all">(() => (searchParams.get("view") === "all" ? "all" : "route"));
+  const [view, setView] = useState<View>(() => (searchParams.get("view") === "all" ? "all" : searchParams.get("view") === "trucks" ? "trucks" : "route"));
+  const [basis, setBasisState] = useState<Basis>(() => (typeof window !== "undefined" && window.localStorage.getItem("es-basis") === "full" ? "full" : "trip"));
+  const setBasis = (b: Basis) => {
+    setBasisState(b);
+    try {
+      window.localStorage.setItem("es-basis", b);
+    } catch {
+      // private browsing: the choice lasts this visit
+    }
+  };
+  const [truckId, setTruckId] = useState("");
   const [routeId, setRouteId] = useState(() => searchParams.get("route") ?? "");
   const [customerId, setCustomerId] = useState("");
   const [tonnage, setTonnage] = useState(() => {
@@ -152,11 +201,11 @@ export default function EstimatesPage() {
     await load(routeId);
   }
 
-  function pickView(v: "route" | "all", id?: string) {
+  function pickView(v: View, id?: string) {
     setView(v);
     if (id) setRouteId(id);
     const qs = new URLSearchParams();
-    if (v === "all") qs.set("view", "all");
+    if (v !== "route") qs.set("view", v);
     else if (id ?? routeId) qs.set("route", id ?? routeId);
     router.replace(`/estimates?${qs}`, { scroll: false });
   }
@@ -187,16 +236,31 @@ export default function EstimatesPage() {
     : customerId
       ? ratePick?.ambiguous ? "a rate per commodity: no single figure" : rated?.incomplete ? "enter the tonnage or volume" : "no rate card for this route"
       : est?.revenuePerTripUsd ? "what its trips earned, on average" : "pick a customer";
-  const margin = revenue !== null && est?.totalUsd != null ? revenue - est.totalUsd : null;
-  const before = api?.weekBefore[routeId];
+  const truckRow = api?.truckFuel.find((t) => t.truckId === truckId);
+  const factor = truckFactor(truckRow);
+  const cost = shownCost(est, basis, factor);
+  const margin = revenue !== null && cost ? revenue - cost.total : null;
+  const hasOwning = !!api?.estimates.some((e) => e.owning);
+  const full = basis === "full" && hasOwning;
+  const costLabel = full ? "Full cost a trip" : "Estimated cost a trip";
 
   const allFigs = api ? (() => {
     const ok = api.estimates.filter((e) => e.totalUsd !== null && activeRoutes.some((r) => r.id === e.routeId));
-    const below = ok.filter((e) => e.revenuePerTripUsd !== null && e.revenuePerTripUsd < e.totalUsd!).length;
+    const below = ok.filter((e) => e.revenuePerTripUsd !== null && e.revenuePerTripUsd < shownCost(e, basis, null)!.total).length;
     return [
       { key: "routes", k: "Routes estimated", v: `${ok.length} of ${activeRoutes.length}`, n: "every active route with any trips to go on" },
       { key: "good", k: "Good confidence", v: String(ok.filter((e) => e.confidence === "good").length), n: "5 or more trips on the route" },
-      { key: "below", k: "Earning less than cost", v: String(below), tone: below ? ("bad" as const) : undefined, n: "on what their trips earned" },
+      { key: "below", k: "Earning less than cost", v: String(below), tone: below ? ("bad" as const) : undefined, n: full ? "on what their trips earned, at full cost" : "on what their trips earned" },
+    ];
+  })() : undefined;
+  const truckFigs = api ? (() => {
+    const measured = api.truckFuel.filter((t) => t.litresPer100Km !== null && t.measuredTrips >= MIN_TRUCK_TRIPS);
+    const fleet = api.truckFuel.find((t) => t.fleetLitresPer100Km !== null)?.fleetLitresPer100Km ?? null;
+    const high = measured.filter((t) => (truckFactor(t) ?? 1) - 1 > HIGH_USE).length;
+    return [
+      { key: "fleet", k: "The fleet's fuel use", v: fleet !== null ? `${fleet} L` : "—", n: "a 100 km of route, the median trip" },
+      { key: "measured", k: "Trucks measured", v: `${measured.length} of ${api.truckFuel.length}`, n: `${MIN_TRUCK_TRIPS} trips with every fill's litres logged` },
+      { key: "high", k: "Well above the rest", v: String(high), tone: high ? ("bad" as const) : undefined, n: `over ${Math.round(HIGH_USE * 100)}% more than trucks on the same routes` },
     ];
   })() : undefined;
 
@@ -205,17 +269,25 @@ export default function EstimatesPage() {
       {loadError || apiError ? <div className="note bad">{loadError || apiError}</div> : null}
       <PageBand
         kicker="Estimator"
-        title={view === "all" ? "All routes" : route ? route.name : "Pick a route"}
-        sub={view === "all"
+        title={view === "all" ? "All routes" : view === "trucks" ? "Fuel by truck" : route ? route.name : "Pick a route"}
+        sub={view === "trucks"
+          ? "Each truck's litres a 100 km of route, from its trips with every fill's litres logged, against other trucks on the same routes"
+          : view === "all"
           ? "What a trip on each route is likely to cost, worked out every day from your trips, today's diesel prices and exchange rates"
           : route
             ? [route.distance_km ? `${route.distance_km.toLocaleString("en-US")} km one way` : "no distance on file", route.borders?.length ? `via ${route.borders.join(" → ")}` : null, est ? `worked out ${est.computedOn === api?.today ? "today" : day(est.computedOn)}` : null].filter(Boolean).join(" · ")
             : undefined}
-        tabs={[{ key: "route", label: "One route" }, { key: "all", label: "All routes", count: activeRoutes.length }]}
+        tabs={[{ key: "route", label: "One route" }, { key: "all", label: "All routes", count: activeRoutes.length }, { key: "trucks", label: "Fuel by truck" }]}
         tab={view}
-        onTab={(k) => pickView(k as "route" | "all")}
+        onTab={(k) => pickView(k as View)}
         actions={
           <>
+            {hasOwning && view !== "trucks" ? (
+              <span className="es-basis" role="group" aria-label="Costs shown">
+                <button className={"chip" + (!full ? " on" : "")} type="button" aria-pressed={!full} onClick={() => setBasis("trip")}>Trip costs</button>
+                <button className={"chip" + (full ? " on" : "")} type="button" aria-pressed={full} onClick={() => setBasis("full")} title="With the route's share of owning costs: salaries, insurance, licences...">Full cost</button>
+              </span>
+            ) : null}
             <button className="act" type="button" onClick={() => setFuelOpen(true)}>Fuel prices</button>
             <button className="act" type="button" disabled={working} onClick={workItOut}>{working ? "Working out…" : "Work out again"}</button>
             {view === "route" && est?.totalUsd != null ? (
@@ -227,13 +299,14 @@ export default function EstimatesPage() {
             ) : null}
           </>
         }
-        figs={view === "all" ? allFigs : route ? [
+        figs={view === "trucks" ? truckFigs : view === "all" ? allFigs : route ? [
           {
             key: "cost",
-            k: "Estimated cost a trip",
-            v: est?.totalUsd != null ? m2(est.totalUsd) : "—",
-            n: est?.totalUsd != null
-              ? est.lowUsd !== null && est.highUsd !== null ? `trips like it: ${m0(est.lowUsd)}–${m0(est.highUsd).replace("USD ", "")}` : basedOn(est)
+            k: costLabel,
+            v: cost ? m2(cost.total) : "—",
+            n: cost && est
+              ? full && est.owning ? `trip costs ${m0(cost.trip)} + owning ${m0(est.owning.usd)}`
+                : cost.low !== null && cost.high !== null ? `trips like it: ${m0(cost.low)}–${m0(cost.high).replace("USD ", "")}` : basedOn(est)
               : "no trips with costs to go on yet",
           },
           { key: "revenue", k: "Revenue a trip", v: revenue !== null ? m2(revenue) : "—", n: revenueNote },
@@ -248,7 +321,9 @@ export default function EstimatesPage() {
       />
 
       {view === "all" ? (
-        <AllRoutes api={api} routes={activeRoutes} onOpen={(id) => pickView("route", id)} />
+        <AllRoutes api={api} routes={activeRoutes} basis={full ? "full" : "trip"} onOpen={(id) => pickView("route", id)} />
+      ) : view === "trucks" ? (
+        <TruckFuel api={api} trucks={data.trucks} />
       ) : (
         <div className="grid es-grid">
           <div className="panel">
@@ -262,7 +337,7 @@ export default function EstimatesPage() {
                 {est?.notes.length ? <ul className="es-notes">{est.notes.map((n) => <li key={n}>{n}</li>)}</ul> : null}
               </div>
             ) : (
-              <EstimateLines est={est} before={before} history={api?.history ?? []} />
+              <EstimateLines est={est} full={full} factor={factor} truck={factor !== null ? data.trucks.find((t) => t.id === truckId) : undefined} salariesHidden={!!api?.salariesHidden} />
             )}
           </div>
           <div className="es-side">
@@ -293,8 +368,24 @@ export default function EstimatesPage() {
                     <input id="eVol" type="number" step="0.001" min="0" value={volumeCbm} onChange={(e) => setVolumeCbm(e.target.value)} />
                   </div>
                 </div>
+                <div className="field">
+                  <label htmlFor="eTruck">Truck (optional)</label>
+                  <select id="eTruck" value={truckId} onChange={(e) => setTruckId(e.target.value)}>
+                    <option value="">— the fleet&apos;s fuel use —</option>
+                    {data.trucks.filter((t) => t.is_active).map((t) => {
+                      const f = truckFactor(api?.truckFuel.find((x) => x.truckId === t.id));
+                      return <option key={t.id} value={t.id}>{truckName(t)}{f !== null ? ` · ${pct(f, 1)} fuel` : " · not measured"}</option>;
+                    })}
+                  </select>
+                  <div className="hint">
+                    {est && !est.lines.some((l) => l.key === "fuel") && est.lines.some((l) => l.category === "fuel")
+                      ? "Fuel is set by hand on this route: a truck doesn't change it."
+                      : truckId && factor === null ? "Not measured yet: its fuel is priced at the fleet's use." : "Prices the fuel at the truck's own use, where measured."}
+                  </div>
+                </div>
               </div>
             </div>
+            {est && est.totalUsd !== null ? <WhatChanged api={api!} est={est} full={full} /> : null}
             {est && est.fuel.method !== "none" ? <FuelCard est={est} onPrices={() => setFuelOpen(true)} /> : null}
           </div>
         </div>
@@ -309,21 +400,28 @@ export default function EstimatesPage() {
         />
       ) : null}
       {printing && route && est ? (
-        <EstimatePrintSheet route={route} customer={customer} est={est} revenue={revenue} margin={margin} lang={printLang} onDone={() => setPrinting(false)} />
+        <EstimatePrintSheet route={route} customer={customer} est={est} cost={cost} full={full} revenue={revenue} margin={margin} lang={printLang} onDone={() => setPrinting(false)} />
       ) : null}
     </>
   );
 }
 
-// One route's lines, biggest first; the smallest folded together.
-function EstimateLines({ est, before, history }: { est: SavedEstimate; before?: { computedOn: string; totalUsd: number | null }; history: { computedOn: string; totalUsd: number | null }[] }) {
+// One route's lines, biggest first; the smallest folded together. With the
+// full cost, the route's share of owning costs below them; with a truck
+// picked, the fuel at its own use.
+function EstimateLines({ est, full, factor, truck, salariesHidden }: { est: SavedEstimate; full: boolean; factor: number | null; truck?: Truck; salariesHidden: boolean }) {
   const [open, setOpen] = useState(false);
+  const cost = shownCost(est, full ? "full" : "trip", factor)!;
   const total = est.totalUsd ?? 0;
+  const lines = est.lines.map((l) => (l.key === "fuel" && cost.fuelAdj ? { ...l, usd: Math.round((l.usd + cost.fuelAdj) * 100) / 100, how: `${l.how} · at ${truckName(truck)}'s use, ${pct(factor!, 1)} on trucks on the same routes` } : l));
   const small = (l: EstimateLine) => l.source !== "override" && l.usd < total * 0.02;
-  const big = est.lines.filter((l) => !small(l));
-  const rest = est.lines.filter(small);
-  const shown = open ? est.lines : big;
-  const points = history.filter((h) => h.totalUsd !== null) as { computedOn: string; totalUsd: number }[];
+  const big = lines.filter((l) => !small(l));
+  const rest = lines.filter(small);
+  const shown = open ? lines : big;
+  const o = full ? est.owning : null;
+  const daysHow = o
+    ? o.daysFrom === "route" ? `the median of ${o.daysFromTrips} delivered trips on the route` : o.daysFrom === "target" ? "the route's target days" : "the company's days per km"
+    : "";
 
   return (
     <div className="panel-body">
@@ -347,16 +445,87 @@ function EstimateLines({ est, before, history }: { est: SavedEstimate; before?: 
           </li>
         ) : null}
       </ul>
-      <div className="es-total"><span>Estimated cost a trip</span><b>{m2(total)}</b></div>
+      {o ? (
+        <>
+          <div className="es-sub"><span>Trip costs</span><b>{m2(cost.trip)}</b></div>
+          <div className="es-owning">
+            <div className="es-owning-head">
+              <div>
+                <div className="es-l">Owning costs</div>
+                <div className="es-how">
+                  {o.days} {o.days === 1 ? "day" : "days"} a trip ({daysHow}) at {m2(o.perDayUsd)} a day on the road: truck costs from {monthYear(o.from)} to {monthYear(o.to)}, over the {o.tripDays.toLocaleString("en-US")} days trucks were on trips, idle days included; insurance and licences spread over the year they cover{o.salariesHidden ? " · without driver salaries" : ""}
+                </div>
+              </div>
+              <div className="es-amt">{m2(o.usd)}</div>
+            </div>
+            <ul className="es-lines es-owning-lines">
+              {Object.entries(o.byCategory).sort((a, b) => b[1] - a[1]).map(([cat, usd]) => (
+                <li key={cat}><div className="es-how">{OWNING_LABEL[cat] ?? cat.replace(/_/g, " ")}</div><div className="es-amt">{m2(usd)}</div></li>
+              ))}
+            </ul>
+          </div>
+        </>
+      ) : null}
+      <div className="es-total"><span>{o ? "Full cost a trip" : "Estimated cost a trip"}</span><b>{m2(o ? cost.total : cost.trip)}</b></div>
       <div className="es-meta">
-        {est.lowUsd !== null && est.highUsd !== null ? <div>Trips like this have cost <b>{m0(est.lowUsd)}–{m0(est.highUsd).replace("USD ", "")}</b>, valued at today&apos;s rates (the middle half of them).</div> : null}
+        {cost.low !== null && cost.high !== null ? <div>Trips like this have cost <b>{m0(cost.low - (o ? o.usd : 0))}–{m0(cost.high - (o ? o.usd : 0)).replace("USD ", "")}</b> in trip costs, valued at today&apos;s rates (the middle half of them).</div> : null}
         <div>Based on {basedOn(est)}. {est.routeTrips < 5 && est.routeTrips > 0 ? "While a route has few trips, its figures are blended with the company's." : null}</div>
-        {before?.totalUsd != null && est.totalUsd !== null && Math.abs(est.totalUsd - before.totalUsd) >= 1 ? (
-          <div>{pct(est.totalUsd, before.totalUsd)} since {day(before.computedOn)} ({m2(before.totalUsd)}).</div>
+        {full && !est.owning ? <div>No owning costs to add: none recorded in the last 12 months, or no trips to spread them over.</div> : null}
+        {full && salariesHidden && est.owning ? <div>Driver salaries are left out: only owners, admins and finance see them.</div> : null}
+      </div>
+      {est.notes.length ? <ul className="es-notes">{est.notes.map((n) => <li key={n}>{n}</li>)}</ul> : null}
+    </div>
+  );
+}
+
+// Why the estimate moved since a day, a week or a month before, with the
+// last 90 days drawn under it.
+function WhatChanged({ api, est, full }: { api: Api; est: SavedEstimate; full: boolean }) {
+  const options = (["day", "week", "month"] as const).filter((k) => api.compare[k]);
+  const [pick, setPick] = useState<"day" | "week" | "month" | null>(null);
+  const k = pick && api.compare[pick] ? pick : options.includes("week") ? "week" : options[0] ?? null;
+  const before = k ? api.compare[k]! : null;
+  const change = before ? explainChange(before, est, { fullCost: full }) : null;
+  const points = api.history.filter((h) => h.totalUsd !== null) as { computedOn: string; totalUsd: number }[];
+  const LABEL = { day: "Yesterday", week: "A week ago", month: "A month ago" };
+
+  return (
+    <div className="panel">
+      <div className="panel-head">
+        <h2>What changed</h2>
+        {options.length > 1 ? (
+          <span className="es-basis" role="group" aria-label="Compared with">
+            {options.map((o) => <button key={o} type="button" className={"chip" + (o === k ? " on" : "")} aria-pressed={o === k} onClick={() => setPick(o)}>{LABEL[o]}</button>)}
+          </span>
         ) : null}
       </div>
-      {points.length >= 2 ? <Spark points={points} /> : null}
-      {est.notes.length ? <ul className="es-notes">{est.notes.map((n) => <li key={n}>{n}</li>)}</ul> : null}
+      <div className="panel-body">
+        {!change ? (
+          <div className="d-hint">{points.length ? `Worked out since ${day(points[0].computedOn)}: what changed shows from the day after.` : "What changed shows once there's an earlier day's estimate."}</div>
+        ) : (
+          <>
+            <div className="es-change-head">
+              {Math.abs(change.usd) < 0.5 ? <>No change since {day(change.fromDay)}: <b>{m2(change.nowUsd)}</b></> : (
+                <>
+                  <b className={change.usd > 0 ? "es-neg" : "es-pos"}>{change.usd > 0 ? "+" : "−"}{m2(Math.abs(change.usd))}</b> ({pct(change.nowUsd, change.beforeUsd)}) since {day(change.fromDay)}: {m0(change.beforeUsd)} → {m0(change.nowUsd)}{full && !change.fullCost ? " in trip costs" : ""}
+                </>
+              )}
+            </div>
+            {change.items.length ? (
+              <ul className="es-change">
+                {change.items.slice(0, 6).map((i) => (
+                  <li key={i.key}>
+                    <div className="es-change-row"><span>{i.label}</span><span className={i.usd > 0 ? "es-neg" : "es-pos"}>{i.usd > 0 ? "+" : "−"}{m2(Math.abs(i.usd))}</span></div>
+                    {i.why.map((w) => <div key={w} className="es-how">{w}</div>)}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {change.context.length ? <div className="es-how">{change.context.join(" · ")}</div> : null}
+          </>
+        )}
+        {points.length >= 2 ? <Spark points={points} /> : null}
+      </div>
     </div>
   );
 }
@@ -412,11 +581,12 @@ function FuelCard({ est, onPrices }: { est: SavedEstimate; onPrices: () => void 
   );
 }
 
-// Every route side by side.
-function AllRoutes({ api, routes, onOpen }: { api: Api | null; routes: Route[]; onOpen: (routeId: string) => void }) {
+// Every route side by side, at trip costs or the full cost.
+function AllRoutes({ api, routes, basis, onOpen }: { api: Api | null; routes: Route[]; basis: Basis; onOpen: (routeId: string) => void }) {
   if (!api) return null;
   const byRoute = new Map(api.estimates.map((e) => [e.routeId, e]));
-  const rows = routes.map((r) => ({ r, e: byRoute.get(r.id) ?? null })).sort((a, b) => (b.e?.totalUsd ?? -1) - (a.e?.totalUsd ?? -1));
+  const costOf = (e: SavedEstimate | null) => shownCost(e, basis, null);
+  const rows = routes.map((r) => ({ r, e: byRoute.get(r.id) ?? null })).sort((a, b) => (costOf(b.e)?.total ?? -1) - (costOf(a.e)?.total ?? -1));
   return (
     <div className="panel">
       <div className="rec-scroll">
@@ -424,7 +594,7 @@ function AllRoutes({ api, routes, onOpen }: { api: Api | null; routes: Route[]; 
           <thead>
             <tr>
               <th scope="col" style={{ width: "24%" }}>Route</th>
-              <th scope="col" style={{ width: "13%", textAlign: "right" }}>Estimated cost</th>
+              <th scope="col" style={{ width: "13%", textAlign: "right" }}>{basis === "full" ? "Full cost" : "Estimated cost"}</th>
               <th scope="col" style={{ width: "15%", textAlign: "right" }}>Trips like it</th>
               <th scope="col" style={{ width: "16%" }}>Based on</th>
               <th scope="col" style={{ width: "11%", textAlign: "right" }}>Revenue a trip</th>
@@ -434,7 +604,8 @@ function AllRoutes({ api, routes, onOpen }: { api: Api | null; routes: Route[]; 
           </thead>
           <tbody>
             {rows.map(({ r, e }) => {
-              const margin = e?.totalUsd != null && e.revenuePerTripUsd !== null ? e.revenuePerTripUsd - e.totalUsd : null;
+              const c = costOf(e);
+              const margin = c && e?.revenuePerTripUsd != null ? e.revenuePerTripUsd - c.total : null;
               const before = api.weekBefore[r.id];
               return (
                 <tr key={r.id} className="go" onClick={() => onOpen(r.id)}>
@@ -442,8 +613,11 @@ function AllRoutes({ api, routes, onOpen }: { api: Api | null; routes: Route[]; 
                     <div className="rec-a">{r.name}</div>
                     <div className="rec-sub">{r.distance_km ? `${r.distance_km.toLocaleString("en-US")} km` : "no distance"}{r.borders?.length ? ` · via ${r.borders.join(", ")}` : ""}</div>
                   </td>
-                  <td data-label="Estimated cost" style={{ textAlign: "right" }}><span className="rec-num">{e?.totalUsd != null ? m2(e.totalUsd) : "—"}</span></td>
-                  <td data-label="Trips like it" style={{ textAlign: "right" }}><span className="rec-sub">{e && e.lowUsd !== null && e.highUsd !== null ? `${m0(e.lowUsd)}–${m0(e.highUsd).replace("USD ", "")}` : "—"}</span></td>
+                  <td data-label={basis === "full" ? "Full cost" : "Estimated cost"} style={{ textAlign: "right" }}>
+                    <span className="rec-num">{c ? m2(c.total) : "—"}</span>
+                    {basis === "full" && c && e?.owning ? <div className="rec-sub">owning {m0(e.owning.usd)}, {e.owning.days} d</div> : null}
+                  </td>
+                  <td data-label="Trips like it" style={{ textAlign: "right" }}><span className="rec-sub">{c && c.low !== null && c.high !== null ? `${m0(c.low)}–${m0(c.high).replace("USD ", "")}` : "—"}</span></td>
                   <td data-label="Based on">{e ? <><span className={"pill " + CONFIDENCE[e.confidence].cls}>{CONFIDENCE[e.confidence].label}</span><div className="rec-sub">{basedOn(e)}</div></> : <span className="rec-sub">not worked out yet</span>}</td>
                   <td data-label="Revenue a trip" style={{ textAlign: "right" }}><span className="rec-num">{e?.revenuePerTripUsd != null ? m2(e.revenuePerTripUsd) : "—"}</span></td>
                   <td data-label="Margin" style={{ textAlign: "right" }}><span className={"rec-num " + (margin === null ? "" : margin >= 0 ? "es-pos" : "es-neg")}>{margin !== null ? m2(margin) : "—"}</span></td>
@@ -456,6 +630,64 @@ function AllRoutes({ api, routes, onOpen }: { api: Api | null; routes: Route[]; 
       </div>
       <div className="panel-body es-foot">
         Revenue and margin are what each route&apos;s completed trips earned on average; pick a customer on a route to see their rate. Costs paid in shillings or kwacha are valued at today&apos;s exchange rate.
+        {basis === "full" ? " The full cost adds each route's share of owning costs: what the trucks cost a day on the road, times the days a trip takes." : ""}
+        {basis === "full" && api.salariesHidden ? " Driver salaries are left out." : ""} Since last week compares trip costs.
+      </div>
+    </div>
+  );
+}
+
+// Each truck's fuel use against the fleet's, highest first.
+function TruckFuel({ api, trucks }: { api: Api | null; trucks: Truck[] }) {
+  if (!api) return null;
+  const byId = new Map(trucks.map((t) => [t.id, t]));
+  const fleet = api.truckFuel.find((t) => t.fleetLitresPer100Km !== null)?.fleetLitresPer100Km ?? null;
+  const rows = [...api.truckFuel].sort((a, b) => (truckFactor(b) ?? -1) - (truckFactor(a) ?? -1) || b.measuredTrips - a.measuredTrips);
+  if (!rows.length) {
+    return <div className="panel"><div className="panel-body"><div className="d-hint">No trucks measured yet: it takes completed trips with costs on the Cost docket. Worked out each morning with the estimates.</div></div></div>;
+  }
+  return (
+    <div className="panel">
+      <div className="rec-scroll">
+        <table className="rec-table bl-table es-trucks">
+          <thead>
+            <tr>
+              <th scope="col" style={{ width: "30%" }}>Truck</th>
+              <th scope="col" style={{ width: "16%", textAlign: "right" }}>Litres a 100 km</th>
+              <th scope="col" style={{ width: "18%", textAlign: "right" }}>Against trucks on its routes</th>
+              <th scope="col" style={{ width: "20%" }}>Trips measured</th>
+              <th scope="col" style={{ width: "16%" }}>Last trip</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => {
+              const t = byId.get(r.truckId);
+              const f = truckFactor(r);
+              const high = f !== null && f - 1 > HIGH_USE;
+              return (
+                <tr key={r.truckId}>
+                  <td data-label="Truck">
+                    <div className="rec-a">{t ? t.horse_reg : "A truck no longer listed"}</div>
+                    <div className="rec-sub">{t?.fleet_no ? `${t.fleet_no}` : ""}{t && !t.is_active ? `${t.fleet_no ? " · " : ""}not active` : ""}</div>
+                  </td>
+                  <td data-label="Litres a 100 km" style={{ textAlign: "right" }}><span className="rec-num">{f !== null ? `${r.litresPer100Km} L` : "—"}</span></td>
+                  <td data-label="Against trucks on its routes" style={{ textAlign: "right" }}>
+                    {f !== null ? <span className={"rec-num " + (high ? "es-neg" : f < 0.9 ? "es-pos" : "")}>{pct(f, 1)}</span> : <span className="rec-sub">—</span>}
+                    {high ? <div className="rec-sub es-neg">worth a look</div> : null}
+                  </td>
+                  <td data-label="Trips measured">
+                    <span className="rec-num">{r.measuredTrips} of {r.trips}</span>
+                    <div className="rec-sub">{r.measuredTrips >= MIN_TRUCK_TRIPS ? "with every fill's litres" : `${MIN_TRUCK_TRIPS - r.measuredTrips} more needed`}</div>
+                  </td>
+                  <td data-label="Last trip"><span className="rec-sub">{r.lastTripOn ? day(r.lastTripOn) + " " + r.lastTripOn.slice(0, 4) : "—"}</span></td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <div className="panel-body es-foot">
+        Litres a 100 km of route, the median of each truck&apos;s trips with every fill&apos;s litres logged, as trips are run (one way with a load home on a trip of its own, or there and back){fleet !== null ? `; the fleet's is ${fleet} L` : ""}. Each trip is compared with other trucks&apos; on the same route, so short hauls don&apos;t count against a truck. One well above the rest is worth a look: tyres, the engine, or fuel going missing. Picking a truck on a route prices its fuel at the truck&apos;s use. Worked out each morning.
       </div>
     </div>
   );
@@ -656,6 +888,8 @@ function EstimatePrintSheet({
   route,
   customer,
   est,
+  cost,
+  full,
   revenue,
   margin,
   lang,
@@ -664,6 +898,8 @@ function EstimatePrintSheet({
   route: Route;
   customer: Customer | null;
   est: SavedEstimate;
+  cost: ReturnType<typeof shownCost>;
+  full: boolean;
   revenue: number | null;
   margin: number | null;
   lang: PrintLang;
@@ -714,14 +950,21 @@ function EstimatePrintSheet({
           {est.lines.map((l) => (
             <tr key={l.key}>
               <td>{lineLabel(l)}</td>
-              <td className="num">{m2(l.usd)}</td>
+              <td className="num">{m2(l.key === "fuel" && cost?.fuelAdj ? l.usd + cost.fuelAdj : l.usd)}</td>
             </tr>
           ))}
+          {full && est.owning ? (
+            <tr>
+              <td>{t(lang, "owning_costs_days")} {est.owning.days}</td>
+              <td className="num">{m2(est.owning.usd)}</td>
+            </tr>
+          ) : null}
         </tbody>
       </table>
       <div className="totals">
-        <div className="due"><span>{t(lang, "estimated_total_cost")}</span><span>{m2(est.totalUsd)}</span></div>
-        {est.lowUsd !== null && est.highUsd !== null ? <div><span>{t(lang, "typical_range")}</span><span>{m0(est.lowUsd)}–{m0(est.highUsd).replace("USD ", "")}</span></div> : null}
+        {full && est.owning ? <div><span>{t(lang, "trip_costs")}</span><span>{m2(cost?.trip ?? est.totalUsd)}</span></div> : null}
+        <div className="due"><span>{t(lang, full && est.owning ? "estimated_full_cost" : "estimated_total_cost")}</span><span>{m2(cost?.total ?? est.totalUsd)}</span></div>
+        {cost && cost.low !== null && cost.high !== null && !(full && est.owning) ? <div><span>{t(lang, "typical_range")}</span><span>{m0(cost.low)}–{m0(cost.high).replace("USD ", "")}</span></div> : null}
         {revenue !== null ? <div><span>{t(lang, "estimated_revenue")}</span><span>{m2(revenue)}</span></div> : null}
         {margin !== null ? <div><span>{t(lang, "estimated_margin")}</span><span>{m2(margin)}</span></div> : null}
       </div>

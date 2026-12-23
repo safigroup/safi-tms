@@ -31,12 +31,21 @@
 // Costs paid in other currencies are valued at today's exchange rate, so the
 // estimate follows the shilling and the kwacha too. A line typed by hand on
 // the route (route_cost_templates) replaces the line worked out for it.
+//
+// Full cost adds the route's share of the company's owning costs (driver
+// salaries, insurance, licences, maintenance... -- truck costs, not trip
+// costs): what they came to a day a truck spent on a trip over the last 12
+// full months, idle days included, times the days a trip on the route takes
+// (its own delivered trips' median, else the route's target, else the
+// company's days per km). Kept apart from the trip cost, which stays the
+// estimate's total.
 
 export type ModelRoute = {
   id: string;
   name: string;
   distance_km: number | null; // one way
   borders: string[] | null;
+  target_days?: number | null;
 };
 
 export type ModelTrip = {
@@ -46,6 +55,10 @@ export type ModelTrip = {
   revenue_usd: number | null;
   tonnage: number | null;
   volume_cbm: number | null;
+  truck_id?: string | null;
+  load_date?: string | null;
+  // days from loading to delivery (0 = delivered the day it loaded)
+  days?: number | null;
 };
 
 export type ModelCost = {
@@ -85,6 +98,34 @@ export type ModelInput = {
   fuelPrices: ModelFuelPrice[];
   kmPerLitreSetting: number | null;
   overrides: ModelOverride[];
+  // the company's owning costs a day a truck was on a trip (lib/estimates/store.ts)
+  owning?: OwningRate | null;
+};
+
+export type OwningRate = {
+  from: string;
+  to: string;
+  totalUsd: number;
+  tripDays: number; // days trucks were on a trip, summed over the fleet
+  trucks: number;
+  // USD a trip-day, by truck cost category
+  perDayByCategory: Record<string, number>;
+};
+
+export type OwningEstimate = {
+  usd: number;
+  // days a trip on the route keeps a truck, loading and delivery days included
+  days: number;
+  daysFrom: "route" | "target" | "company";
+  daysFromTrips: number;
+  perDayUsd: number;
+  // USD a trip, by truck cost category
+  byCategory: Record<string, number>;
+  from: string;
+  to: string;
+  tripDays: number;
+  // driver salaries left out (the reader can't see them)
+  salariesHidden?: boolean;
 };
 
 export type EstimateLine = {
@@ -144,6 +185,9 @@ export type RouteEstimate = {
   fuel: FuelAssumptions;
   revenuePerTripUsd: number | null;
   notes: string[];
+  // the route's share of owning costs, for the full cost (absent on
+  // estimates saved before it, null without owning costs or trip days)
+  owning?: OwningEstimate | null;
 };
 
 // An estimate as saved for a day (route_estimates), and as the Estimator reads it.
@@ -164,6 +208,8 @@ const SIMILAR_LENGTH = 2; // routes half to twice as long count as similar
 // and back; outside it, fills went unrecorded
 const LPK_RANGE: [number, number] = [0.15, 1.8];
 const PRICE_LOOKBACK_DAYS = 60;
+const MIN_ROUTE_DAY_TRIPS = 2;
+const MIN_TRUCK_TRIPS = 3;
 // the town whose official price stands for the country when the fills
 // don't say where fuel was bought
 const REFERENCE_TOWN: Record<string, string> = { TZ: "dar es salaam" };
@@ -338,6 +384,14 @@ export function estimateRoutes(input: ModelInput): RouteEstimate[] {
     return total > 0 ? [...by.entries()].map(([currency, v]) => ({ currency, share: v / total })).sort((a, b) => b.share - a.share) : [];
   };
   const companyShares = fuelShares(trips);
+
+  // days a trip keeps a truck, per km of route, over the company's
+  // delivered trips: for routes without trips of their own
+  const dayRates = input.trips
+    .map((t) => ({ d: t.days, km: routeById.get(t.route_id)?.distance_km }))
+    .filter((x): x is { d: number; km: number } => x.d !== null && x.d !== undefined && x.d >= 0 && !!x.km && x.km > 0)
+    .map((x) => (x.d + 1) / x.km);
+  const daysPerKm = dayRates.length >= MIN_ROUTE_DAY_TRIPS ? median(dayRates) : null;
   // fuel per round-trip km from history, in today's dollars
   const withKm = trips.filter((t) => rtKm(t.route_id) && fuelCosts(t).length);
   const fuelPerKm = withKm.length ? sum(withKm.map((t) => sum(fuelCosts(t).map(usdNow)))) / sum(withKm.map((t) => rtKm(t.route_id)!)) : null;
@@ -514,6 +568,34 @@ export function estimateRoutes(input: ModelInput): RouteEstimate[] {
 
     // what the route's completed trips earned, costs recorded or not
     const revenue = input.trips.filter((t) => t.route_id === route.id).map((t) => t.revenue_usd).filter((x): x is number => x !== null && x > 0);
+
+    // owning costs: the days a trip takes x what a trip-day costs to own
+    let owning: OwningEstimate | null = null;
+    if (input.owning && input.owning.tripDays > 0) {
+      const routeDays = input.trips.filter((t) => t.route_id === route.id).map((t) => t.days).filter((x): x is number => x !== null && x !== undefined && x >= 0);
+      const days = routeDays.length >= MIN_ROUTE_DAY_TRIPS ? { n: median(routeDays)! + 1, from: "route" as const }
+        : route.target_days && route.target_days > 0 ? { n: route.target_days, from: "target" as const }
+        : route.distance_km && daysPerKm !== null ? { n: Math.max(1, Math.round(daysPerKm * route.distance_km)), from: "company" as const }
+        : null;
+      if (days) {
+        const byCategory: Record<string, number> = {};
+        for (const [cat, perDay] of Object.entries(input.owning.perDayByCategory)) if (perDay * days.n >= 0.5) byCategory[cat] = r2(perDay * days.n);
+        const perDay = sum(Object.values(input.owning.perDayByCategory));
+        owning = {
+          usd: r2(perDay * days.n),
+          days: days.n,
+          daysFrom: days.from,
+          daysFromTrips: days.from === "route" ? routeDays.length : 0,
+          perDayUsd: r2(perDay),
+          byCategory,
+          from: input.owning.from,
+          to: input.owning.to,
+          tripDays: input.owning.tripDays,
+        };
+      } else {
+        notes.push("Full cost: no delivered trips, target days or distance to tell how long a trip takes.");
+      }
+    }
     const confidence: RouteEstimate["confidence"] = total === null ? "none" : n >= 5 ? "good" : n >= 2 ? "fair" : "low";
 
     return {
@@ -528,6 +610,65 @@ export function estimateRoutes(input: ModelInput): RouteEstimate[] {
       fuel,
       revenuePerTripUsd: revenue.length ? r2(sum(revenue) / revenue.length) : null,
       notes,
+      owning,
     };
   });
+}
+
+// Each truck's fuel use, from its trips with every fill's litres logged: the
+// litres it burned per 100 km of route, as trips are run (one way with a
+// load home on a trip of its own, or there and back). Against the fleet,
+// each trip is compared with the other trucks' on the same route (where
+// it has 3 measured trips; else with the fleet's), so a truck on short
+// hauls isn't marked down for them.
+export type TruckFuelUse = {
+  truckId: string;
+  trips: number; // completed trips with costs
+  measuredTrips: number;
+  litresPer100Km: number | null; // the median measured trip's
+  vsFleet: number | null; // +0.12 = 12% more than trucks on the same routes
+  lastTripOn: string | null;
+};
+
+export function truckFuelUse(input: ModelInput): { fleetLitresPer100Km: number | null; measuredTrips: number; trucks: TruckFuelUse[] } {
+  const routeKm = new Map(input.routes.map((r) => [r.id, r.distance_km && r.distance_km > 0 ? r.distance_km : null]));
+  const fuelByTrip = new Map<string, ModelCost[]>();
+  const hasCosts = new Set<string>();
+  for (const c of input.costs) {
+    hasCosts.add(c.trip_id);
+    if (c.category !== "fuel") continue;
+    fuelByTrip.set(c.trip_id, [...(fuelByTrip.get(c.trip_id) ?? []), c]);
+  }
+  const per100 = new Map<string, number>();
+  for (const t of input.trips) {
+    const km = routeKm.get(t.route_id);
+    const fills = fuelByTrip.get(t.id) ?? [];
+    if (!km || !fills.length || !fills.every((c) => c.liters && Number(c.liters) > 0)) continue;
+    const lpk = sum(fills.map((c) => Number(c.liters))) / km;
+    if (lpk >= LPK_RANGE[0] && lpk <= LPK_RANGE[1]) per100.set(t.id, lpk * 100);
+  }
+  const fleet = median([...per100.values()]);
+  // each route's median, where it has enough measured trips
+  const routeMedian = new Map<string, number>();
+  const byRoute = new Map<string, number[]>();
+  for (const t of input.trips) if (per100.has(t.id)) byRoute.set(t.route_id, [...(byRoute.get(t.route_id) ?? []), per100.get(t.id)!]);
+  for (const [r, xs] of byRoute) if (xs.length >= MIN_TRUCK_TRIPS) routeMedian.set(r, median(xs)!);
+  const byTruck = new Map<string, ModelTrip[]>();
+  for (const t of input.trips) if (t.truck_id && hasCosts.has(t.id)) byTruck.set(t.truck_id, [...(byTruck.get(t.truck_id) ?? []), t]);
+  const trucks = [...byTruck.entries()].map(([truckId, ts]) => {
+    const measured = ts.filter((t) => per100.has(t.id));
+    const enough = measured.length >= MIN_TRUCK_TRIPS;
+    const own = enough ? median(measured.map((t) => per100.get(t.id)!)) : null;
+    const ratio = enough && fleet ? median(measured.map((t) => per100.get(t.id)! / (routeMedian.get(t.route_id) ?? fleet))) : null;
+    return {
+      truckId,
+      trips: ts.length,
+      measuredTrips: measured.length,
+      litresPer100Km: own !== null ? Math.round(own * 10) / 10 : null,
+      vsFleet: ratio !== null ? Math.round((ratio - 1) * 1000) / 1000 : null,
+      lastTripOn: ts.map((t) => t.load_date ?? "").sort().at(-1) || null,
+    };
+  });
+  trucks.sort((a, b) => (b.vsFleet ?? -9) - (a.vsFleet ?? -9) || b.measuredTrips - a.measuredTrips);
+  return { fleetLitresPer100Km: fleet !== null ? Math.round(fleet * 10) / 10 : null, measuredTrips: per100.size, trucks };
 }

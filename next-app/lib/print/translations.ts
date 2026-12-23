@@ -198,6 +198,9 @@ const STRINGS: Record<string, { en: string; fr: string }> = {
   at_border: { en: "At", fr: "À" },
   other_places: { en: "other places", fr: "autres lieux" },
   typical_range: { en: "Trips like this have cost", fr: "Les voyages semblables ont coûté" },
+  owning_costs_days: { en: "Truck owning costs, days a trip:", fr: "Coûts de possession du camion, jours par voyage :" },
+  estimated_full_cost: { en: "Estimated full cost", fr: "Coût complet estimé" },
+  trip_costs: { en: "Trip costs", fr: "Coûts du voyage" },
 };
 
 export function t(lang: PrintLang, key: keyof typeof STRINGS): string {

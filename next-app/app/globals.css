@@ -6776,6 +6776,17 @@ a.quote-primary:hover {
   box-sizing: border-box
 }
 
+.quote-price-warn {
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--waiting)
+}
+
+.quote-price-warn.bad {
+  color: var(--alert)
+}
+
 .quote-routes input[type="checkbox"] {
   width: 18px;
   height: 18px
@@ -9615,6 +9626,86 @@ button.primary.dk-add {
   line-height: 1.45
 }
 
+.es-basis {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center
+}
+
+.es-sub {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 0;
+  border-top: 1px solid var(--rule);
+  font-weight: 600;
+  font-size: 14px
+}
+
+.es-sub b {
+  font-family: var(--mono)
+}
+
+.es-owning {
+  padding: 10px 0 4px;
+  border-top: 1px solid var(--rule-soft)
+}
+
+.es-owning-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px
+}
+
+.es-owning-lines {
+  margin: 4px 0 0 14px
+}
+
+.es-owning-lines li {
+  padding: 4px 0;
+  border-bottom: none
+}
+
+.es-owning-lines .es-amt {
+  font-weight: 500;
+  font-size: 13px;
+  color: var(--ink-soft)
+}
+
+.es-change-head {
+  font-size: 14px;
+  line-height: 1.45;
+  margin-bottom: 8px
+}
+
+.es-change-head b {
+  font-family: var(--mono)
+}
+
+.es-change {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0
+}
+
+.es-change li {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--rule-soft)
+}
+
+.es-change-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-weight: 600;
+  font-size: 13.5px
+}
+
+.es-change-row span:last-child {
+  font-family: var(--mono);
+  white-space: nowrap
+}
+
 .es-spark {
   margin: 14px 0 0;
   color: var(--stamp)
@@ -9667,11 +9758,17 @@ button.primary.dk-add {
   white-space: nowrap
 }
 
-.es-all .rec-num.es-pos {
+.es-all .rec-num.es-pos,
+.es-trucks .es-pos,
+.es-change .es-pos,
+.es-change-head .es-pos {
   color: var(--settled)
 }
 
-.es-all .rec-num.es-neg {
+.es-all .rec-num.es-neg,
+.es-trucks .es-neg,
+.es-change .es-neg,
+.es-change-head .es-neg {
   color: var(--alert)
 }
 

@@ -43,6 +43,8 @@ type RouteSetting = {
   priceFromUsd: number | null;
   validUntil: string | null;
   billed: { trips: number; delivered: number; low: number | null; high: number | null };
+  // the Estimator's latest for the route: trip costs, and with its share of owning costs
+  estimate: { computedOn: string; confidence: string; tripUsd: number; fullUsd: number | null } | null;
 };
 
 type Visits = { days: number; total: number; company: number; byRoute: Record<string, number> };
@@ -285,12 +287,19 @@ function PublishPanel({ page, routes, visits, onSaved }: { page: Payload["page"]
                 <th scope="col">From price</th>
                 <th scope="col">Valid until</th>
                 <th scope="col">Billed on your trips, last 12 months</th>
+                <th scope="col">Estimated cost a trip</th>
                 <th scope="col">Visits, {visits.days} days</th>
               </tr>
             </thead>
             <tbody>
               {routes.map((r) => {
                 const d = drafts[r.routeId];
+                const price = Number(d.price);
+                const est = r.estimate;
+                // a "from" price that doesn't cover what a trip costs
+                const short = d.price.trim() && price > 0 && est
+                  ? price < est.tripUsd ? "below the trip costs" : est.fullUsd !== null && price < est.fullUsd ? "covers trip costs, not the full cost" : null
+                  : null;
                 return (
                   <tr key={r.routeId}>
                     <th scope="row">
@@ -298,11 +307,25 @@ function PublishPanel({ page, routes, visits, onSaved }: { page: Payload["page"]
                       <div className="r-mono">{r.borders.length ? `via ${r.borders.join(", ")}` : r.name}</div>
                     </th>
                     <td><input type="checkbox" checked={d.shown} onChange={(e) => set(r.routeId, { shown: e.target.checked })} aria-label={`Show ${r.label}`} /></td>
-                    <td><input type="number" min="0" step="1" inputMode="decimal" placeholder="On request" value={d.price} onChange={(e) => set(r.routeId, { price: e.target.value })} aria-label={`From price for ${r.label}`} /></td>
+                    <td>
+                      <input type="number" min="0" step="1" inputMode="decimal" placeholder="On request" value={d.price} onChange={(e) => set(r.routeId, { price: e.target.value })} aria-label={`From price for ${r.label}`} />
+                      {short ? <div className={"quote-price-warn" + (price < (est?.tripUsd ?? 0) ? " bad" : "")}>{short}</div> : null}
+                    </td>
                     <td><input type="date" value={d.validUntil} onChange={(e) => set(r.routeId, { validUntil: e.target.value })} aria-label={`Valid until for ${r.label}`} /></td>
                     <td>
                       <div className="num">{r.billed.low !== null ? (r.billed.low === r.billed.high ? m0(r.billed.low) : `${m0(r.billed.low)} – ${m0(r.billed.high!)}`) : "—"}</div>
                       <div className="r-mono">{r.billed.trips} {r.billed.trips === 1 ? "trip" : "trips"} · {r.billed.delivered >= MIN_TRIPS ? "times shown" : `times show after ${MIN_TRIPS} deliveries`}</div>
+                    </td>
+                    <td>
+                      {est ? (
+                        <>
+                          <div className="num">{m0(est.tripUsd)}</div>
+                          <div className="r-mono">
+                            {est.fullUsd !== null ? <>full cost {m0(est.fullUsd)} · </> : null}
+                            <a href={`/estimates?route=${r.routeId}`}>{est.confidence === "good" ? "Estimator" : `${est.confidence} confidence`}</a>
+                          </div>
+                        </>
+                      ) : <div className="r-mono">not estimated yet</div>}
                     </td>
                     <td className="num">{visits.byRoute[r.routeId] ?? 0}</td>
                   </tr>
@@ -313,7 +336,7 @@ function PublishPanel({ page, routes, visits, onSaved }: { page: Payload["page"]
         </div>
         <div className="panel-body" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "10px 16px", borderTop: "1px solid var(--rule)" }}>
           <span className="d-hint" style={{ maxWidth: "70ch" }}>
-            A route with no price shows &ldquo;on request&rdquo;, and a price past its date goes back to &ldquo;on request&rdquo; by itself. What your trips were billed is only for you; it&apos;s never published. Usual times and border waits appear once a route has {MIN_TRIPS} delivered trips in the last year.
+            A route with no price shows &ldquo;on request&rdquo;, and a price past its date goes back to &ldquo;on request&rdquo; by itself. What your trips were billed and what a trip is estimated to cost are only for you; they&apos;re never published. The full cost adds the route&apos;s share of owning costs: salaries, insurance, licences and the like. Usual times and border waits appear once a route has {MIN_TRIPS} delivered trips in the last year.
           </span>
           <button type="button" className="primary" style={{ width: "auto", padding: "11px 26px" }} disabled={saving} onClick={save}>{saving ? "Saving…" : "Save"}</button>
         </div>

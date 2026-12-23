@@ -10,7 +10,9 @@ import { routeSlug } from "@/lib/quotes/stats";
 // the requests it brought in, newest first, and -- for those who decide
 // what's on the page (CAN_EDIT_COMMERCIAL) -- every route with what it
 // shows publicly and, privately, what its trips were billed over the last
-// year, to help set the "from" price.
+// year and what a trip is estimated to cost (the Estimator's latest: trip
+// costs, and with the route's share of owning costs), to help set the
+// "from" price.
 export async function GET() {
   const ctx = await getAuthedOrgContext();
   if (!ctx.ok) {
@@ -55,7 +57,8 @@ export async function GET() {
   let routes: unknown[] | null = null;
   if (canPublish) {
     const since = dayIn(ctx.timeZone)(Date.now() - 365 * 86_400_000);
-    const [allRoutes, pubs, billed] = await Promise.all([
+    const estSince = dayIn(ctx.timeZone)(Date.now() - 14 * 86_400_000);
+    const [allRoutes, pubs, billed, estimates] = await Promise.all([
       allRows<{ id: string; name: string; origin: string; destination: string; borders: string[] | null }>((lo, hi) =>
         ctx.admin.from("routes").select("id, name, origin, destination, borders").eq("org_id", ctx.orgId).order("name").order("id").range(lo, hi),
       ),
@@ -71,12 +74,24 @@ export async function GET() {
           .order("trip_id")
           .range(lo, hi),
       ),
+      allRows<{ route_id: string; computed_on: string; total_usd: number | null; confidence: string; owning: unknown }>((lo, hi) =>
+        ctx.admin
+          .from("route_estimates")
+          .select("route_id, computed_on, total_usd, confidence, owning:detail->owning")
+          .eq("org_id", ctx.orgId)
+          .gte("computed_on", estSince)
+          .order("computed_on", { ascending: false })
+          .order("route_id")
+          .range(lo, hi),
+      ),
     ]);
-    const readError = allRoutes.error ?? pubs.error ?? billed.error;
+    const readError = allRoutes.error ?? pubs.error ?? billed.error ?? estimates.error;
     if (readError) {
       return NextResponse.json({ error: readError }, { status: 400 });
     }
     const pubBy = new Map(pubs.rows.map((p) => [p.route_id, p]));
+    const estBy = new Map<string, (typeof estimates.rows)[number]>();
+    for (const e of estimates.rows) if (!estBy.has(e.route_id)) estBy.set(e.route_id, e);
     routes = allRoutes.rows.map((r) => {
       const trips = billed.rows.filter((t) => t.route_id === r.id);
       const revenues = trips.map((t) => Number(t.revenue_usd || 0)).filter((n) => n > 0).sort((a, b) => a - b);
@@ -91,6 +106,13 @@ export async function GET() {
         priceFromUsd: p?.price_from_usd !== null && p?.price_from_usd !== undefined ? Number(p.price_from_usd) : null,
         validUntil: p?.valid_until ?? null,
         billed: { trips: trips.length, delivered: trips.filter((t) => t.actual_delivery_at).length, low: revenues[0] ?? null, high: revenues[revenues.length - 1] ?? null },
+        estimate: (() => {
+          const e = estBy.get(r.id);
+          if (!e || e.total_usd === null) return null;
+          const trip = Number(e.total_usd);
+          const owningUsd = e.owning && typeof e.owning === "object" && "usd" in e.owning ? Number((e.owning as { usd: unknown }).usd) : 0;
+          return { computedOn: e.computed_on, confidence: e.confidence, tripUsd: trip, fullUsd: owningUsd > 0 ? Math.round((trip + owningUsd) * 100) / 100 : null };
+        })(),
       };
     });
   }

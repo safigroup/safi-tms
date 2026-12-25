@@ -27,6 +27,8 @@ export type LineTrip = {
   driver: string | null;
   commodity: string | null;
   container_no: string | null;
+  // The customer's own reference for the job (their PO, booking or BL).
+  customer_ref?: string | null;
   actual_load_date: string | null;
   actual_delivery_at: string | null;
   revenue_usd: number;
@@ -86,6 +88,7 @@ function Shipment({ trip, lang, printDay }: { trip: LineTrip; lang: PrintLang; p
   const timeZone = useCompanyTimeZone();
   const items: [string, string][] = (
     [
+      [t(lang, "your_ref"), trip.customer_ref ?? ""],
       [t(lang, "truck"), truckName(trip.horse_reg, trip.fleet_no)],
       [t(lang, "trailer"), trip.trailer_reg ?? ""],
       [t(lang, "driver"), trip.driver ?? ""],
@@ -280,7 +283,7 @@ function InvoiceBody({ detail, lang }: { detail: InvoiceDetail; lang: PrintLang 
                 );
               }
               const tr = l.trip_id ? trips[l.trip_id] : undefined;
-              const cargo = [tr?.commodity, tr?.container_no ? `${t(lang, "container")} ${tr.container_no}` : null].filter(Boolean).join(" · ");
+              const cargo = [tr?.customer_ref ? `${t(lang, "your_ref")} ${tr.customer_ref}` : null, tr?.commodity, tr?.container_no ? `${t(lang, "container")} ${tr.container_no}` : null].filter(Boolean).join(" · ");
               const truck = truckName(tr?.horse_reg, tr?.fleet_no);
               return (
                 <tr key={idx}>

@@ -1,22 +1,23 @@
 "use client";
 
 import { bootstrapProblem, useBootstrap } from "@/lib/components/Bootstrap";
-import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, useSyncExternalStore, type FormEvent } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { dayIn, m0, m2, today, waitLabel } from "@/lib/format";
+import { dayIn, m0, m2, waitLabel } from "@/lib/format";
 import { dayLabel } from "@/lib/reports/periods";
 import { billingWork } from "@/lib/billing/work";
 import { billingState, nextStep, papersDue, pendingByTrip, timingLabel } from "@/lib/trips/nextStep";
 import { StageBoard, TripTable, statusLabel, type RowContext } from "./views";
 import { addPod, usePodDocument, useWhen, WhenPicker, type When } from "./next-step";
+import { NewTripDialog } from "./new-trip";
+import { commitments, onTrips, usualDriver } from "@/lib/trips/fleet";
 import { useBusyGroup } from "@/lib/useBusyGroup";
 import { PageLoading } from "@/lib/components/Loading";
 import { buildTimeline, placeName, routeProgress, type Stop } from "@/lib/trips/timeline";
 import { checkTimes, isTimeField, tripMilestones, type Milestone, type TimeEdits } from "@/lib/trips/milestones";
-import type { AuditLogEntry, BoardTrip, BootstrapPayload, RateCard, TripEvent, TripStatus } from "@/lib/types";
-import { pickRateCard, type RatePick } from "@/lib/rates/pickRateCard";
+import type { AuditLogEntry, BoardTrip, BootstrapPayload, TripEvent, TripStatus } from "@/lib/types";
 import { useCompanyTimeZone } from "@/lib/components/CompanyTimeZone";
 import { PageBand } from "@/lib/components/PageBand";
 import { TruckIcon } from "@/lib/components/RouteTrack";
@@ -72,7 +73,7 @@ function podHeldUsd(data: BootstrapPayload, tripId: string) {
 }
 
 function matchesSearch(t: BoardTrip, q: string) {
-  return [t.trip_no, t.customer, t.route, t.fleet_no, t.horse_reg, t.trailer_reg, t.driver, t.container_no, t.commodity]
+  return [t.trip_no, t.customer, t.route, t.fleet_no, t.horse_reg, t.trailer_reg, t.driver, t.container_no, t.commodity, t.customer_ref]
     .some((v) => v && v.toLowerCase().includes(q));
 }
 
@@ -146,12 +147,12 @@ export default function BoardPage() {
   const sortFn = SORTS.find((x) => x[0] === sort)![2];
   const rows = board.filter(filterFn).sort(sortFn);
   const selectedTrip = all.find((t) => t.trip_id === selected) || null;
-  const detailOpen = showNewTrip || !!selectedTrip;
-  const closeDetail = () => { setSelected(null); setShowNewTrip(false); };
+  const detailOpen = !!selectedTrip;
+  const closeDetail = () => setSelected(null);
   const canWrite = CAN_MANAGE_TRIPS.includes(data.role);
   const work = billingWork(data, timeZone);
   const ctx: RowContext = { work, pending: pendingByTrip(data), timeZone, now: loadedAt };
-  const open = (id: string) => { setSelected(id); setShowNewTrip(false); };
+  const open = (id: string) => setSelected(id);
   const peek = (id: string) => {
     const t = all.find((x) => x.trip_id === id);
     if (t) peekHistory(t);
@@ -168,7 +169,7 @@ export default function BoardPage() {
         title={`${activeCount} active trip${activeCount === 1 ? "" : "s"}`}
         sub={`${rolling.length} on the road${atBorder.length ? `, ${atBorder.length} at a border` : ""}${late.length ? `, ${late.length} late` : ""}`}
         actions={canWrite ? (
-          <button type="button" className="ops-cta" onClick={() => { setShowNewTrip(true); setSelected(null); }}>
+          <button type="button" className="ops-cta" onClick={() => setShowNewTrip(true)}>
             + New trip
           </button>
         ) : null}
@@ -249,30 +250,31 @@ export default function BoardPage() {
         {view === "stage" && detailOpen ? <div className="board-scrim" aria-hidden="true" onClick={closeDetail} /> : null}
         <div className={"panel board-detail" + (detailOpen ? " open" : "")}>
           <div className="panel-head">
-            <h2>{showNewTrip ? "New trip" : "Trip"}</h2>
+            <h2>Trip</h2>
             <button type="button" className="act board-back" onClick={closeDetail}>← Trips</button>
             {view === "stage" && detailOpen ? (
               <button type="button" className="act board-close" onClick={closeDetail} aria-label="Close">×</button>
             ) : null}
           </div>
-          {showNewTrip ? (
-            <NewTripForm
-              data={data}
-              onCancel={() => setShowNewTrip(false)}
-              onCreated={async (tripId) => {
-                setShowNewTrip(false);
-                await load();
-                setSelected(tripId);
-              }}
-              onAdded={load}
-            />
-          ) : selectedTrip ? (
+          {selectedTrip ? (
             <TripDetail key={selectedTrip.trip_id} trip={selectedTrip} data={data} ctx={ctx} onChanged={load} canWrite={canWrite} />
           ) : (
             <div className="empty">Select a trip, or start a new one.</div>
           )}
         </div>
       </div>
+      {showNewTrip ? (
+        <NewTripDialog
+          data={data}
+          onClose={() => setShowNewTrip(false)}
+          onCreated={async (tripId) => {
+            setShowNewTrip(false);
+            await load();
+            setSelected(tripId);
+          }}
+          onAdded={load}
+        />
+      ) : null}
     </>
   );
 }
@@ -564,6 +566,7 @@ function TripDetail({
                 <div className="d-kv"><span>Cargo</span><span>{trip.commodity || "—"}{trip.tonnage ? " · " + trip.tonnage + " t" : ""}{trip.volume_cbm ? " · " + trip.volume_cbm + " m³" : ""}</span></div>
                 <div className="d-kv"><span>Container</span><span>{trip.container_no || "—"}{trip.seal_no ? ` · seal ${trip.seal_no}` : ""}</span></div>
                 <div className="d-kv"><span>Agent</span><span>{trip.agent_name || "—"}</span></div>
+                {trip.customer_ref ? <div className="d-kv"><span>Customer&apos;s ref.</span><span>{trip.customer_ref}</span></div> : null}
                 {papers.length ? (
                   <div className="d-kv"><span>Papers to come</span><span className="warn-text">{papers.map((p) => DOC_NAME[p] ?? p.replace(/_/g, " ")).join(", ")}</span></div>
                 ) : null}
@@ -1011,6 +1014,7 @@ function TripEditForm({
   const [containerNo, setContainerNo] = useState(trip.container_no ?? "");
   const [sealNo, setSealNo] = useState(trip.seal_no ?? "");
   const [agentName, setAgentName] = useState(trip.agent_name ?? "");
+  const [customerRef, setCustomerRef] = useState(trip.customer_ref ?? "");
   const [revenue, setRevenue] = useState(String(trip.revenue_usd));
   const [plannedEta, setPlannedEta] = useState(trip.planned_eta ?? "");
   const [error, setError] = useState<string | null>(null);
@@ -1054,6 +1058,7 @@ function TripEditForm({
         container_no: containerNo.trim() || null,
         seal_no: sealNo.trim() || null,
         agent_name: agentName.trim() || null,
+        customer_ref: customerRef.trim() || null,
         borders: chosenPath ? chosenPath.borders : null,
         revenue_amount: rev,
         planned_eta: plannedEta || null,
@@ -1155,6 +1160,11 @@ function TripEditForm({
           <input id="eAgent" type="text" placeholder="Clearing/booking agent" value={agentName} onChange={(e) => setAgentName(e.target.value)} />
         </div>
         <div className="field">
+          <label htmlFor="eRef">Customer&apos;s reference</label>
+          <input id="eRef" type="text" maxLength={80} placeholder="Their PO, booking or BL number" value={customerRef} onChange={(e) => setCustomerRef(e.target.value)} />
+          <div className="hint">Prints on the trip&apos;s invoices.</div>
+        </div>
+        <div className="field">
           <label htmlFor="eRev">Revenue (USD)</label>
           <input id="eRev" type="number" step="0.01" min="0" value={revenue} onChange={(e) => setRevenue(e.target.value)} />
         </div>
@@ -1190,347 +1200,7 @@ function TripEditForm({
   );
 }
 
-function NewTripForm({
-  data,
-  onCancel,
-  onCreated,
-  onAdded,
-}: {
-  data: BootstrapPayload;
-  onCancel: () => void;
-  onCreated: (tripId: string) => void;
-  // "Create and add another": the trip is saved and the form stays open
-  // for the next truck on the same job.
-  onAdded: () => Promise<void>;
-}) {
-  const companyToday = today(useCompanyTimeZone());
-  const [customerId, setCustomerId] = useState("");
-  const [routeId, setRouteId] = useState("");
-  const [borderPathId, setBorderPathId] = useState("");
-  const [commodity, setCommodity] = useState("");
-  const [tonnage, setTonnage] = useState("");
-  const [volumeCbm, setVolumeCbm] = useState("");
-  const [revenue, setRevenue] = useState("");
-  // Where the revenue figure came from. A rate card's price is kept in
-  // step with the form and cleared once no card applies; a price someone
-  // typed is never replaced.
-  const [revenueFrom, setRevenueFrom] = useState<"rate" | "typed" | null>(null);
-  const [truckId, setTruckId] = useState("");
-  const [driverId, setDriverId] = useState("");
-  const [loadDate, setLoadDate] = useState(companyToday);
-  const [eta, setEta] = useState("");
-  // An ETA someone typed isn't replaced when the route or load date changes.
-  const [etaTyped, setEtaTyped] = useState(false);
-  const [containerNo, setContainerNo] = useState("");
-  const [sealNo, setSealNo] = useState("");
-  const [agentName, setAgentName] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  // Field messages appear once someone tries to save, then follow the form.
-  const [tried, setTried] = useState(false);
-  const [saving, setSaving] = useState(false);
-  // Trips made with "Create and add another", for the note at the top.
-  const [added, setAdded] = useState<string[]>([]);
-  const errorRef = useRef<HTMLDivElement>(null);
-
-  // A save that fails shows its message at the top of a long form.
-  useEffect(() => {
-    if (error) errorRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  }, [error]);
-
-  const inputs: RateInputs = { customerId, routeId, tonnage, volumeCbm, commodity, loadDate };
-  const rate = rateFor(data.rateCards, inputs, companyToday);
-  const fields = { customerId, routeId, tonnage, volumeCbm, revenue, loadDate, eta };
-  const fieldErrors = tried ? checkNewTrip(fields) : {};
-
-  // Called with whichever field just changed. Keeps a rate-card price in
-  // step, and clears it once no card prices this trip any more, so a
-  // figure from a previous customer or route can't be saved by mistake.
-  function reprice(changed: Partial<RateInputs>) {
-    const next = { ...inputs, ...changed };
-    const r = rateFor(data.rateCards, next, companyToday);
-    if (r?.card?.commodity && !next.commodity.trim()) setCommodity(r.card.commodity.trim());
-    if (revenueFrom === "typed") return;
-    if (r?.price != null) {
-      setRevenue(r.price.toFixed(2));
-      setRevenueFrom("rate");
-    } else if (revenueFrom === "rate") {
-      setRevenue("");
-      setRevenueFrom(null);
-    }
-  }
-
-  function takeRatePrice() {
-    if (rate?.price == null) return;
-    setRevenue(rate.price.toFixed(2));
-    setRevenueFrom("rate");
-  }
-
-  function chooseCommodity(c: string) {
-    setCommodity(c);
-    reprice({ commodity: c });
-  }
-
-  function applyEta(route: string, load: string) {
-    if (etaTyped) return;
-    const r = data.routes.find((x) => x.id === route);
-    if (r?.target_days && load) setEta(addDays(load, r.target_days));
-  }
-
-  async function handleSubmit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const another = (e.nativeEvent as SubmitEvent).submitter?.getAttribute("name") === "another";
-    setTried(true);
-    const errors = checkNewTrip(fields);
-    const first = (Object.keys(NEW_TRIP_FIELD_IDS) as (keyof NewTripErrors)[]).find((k) => errors[k]);
-    if (first) {
-      const el = document.getElementById(NEW_TRIP_FIELD_IDS[first]);
-      el?.focus();
-      el?.scrollIntoView({ block: "center", behavior: "smooth" });
-      return;
-    }
-
-    const chosenPath = data.routeBorderPaths.find((p) => p.id === borderPathId);
-    setSaving(true);
-    setError(null);
-    const res = await fetch("/api/trips", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        customerId,
-        routeId,
-        revenue: Number(revenue),
-        truckId: truckId || null,
-        driverId: driverId || null,
-        commodity: commodity.trim() || null,
-        tonnage: tonnage.trim() ? Number(tonnage) : null,
-        volumeCbm: volumeCbm.trim() ? Number(volumeCbm) : null,
-        containerNo: containerNo.trim() || null,
-        sealNo: sealNo.trim() || null,
-        agentName: agentName.trim() || null,
-        loadDate: loadDate || null,
-        eta: eta || null,
-        borders: chosenPath ? chosenPath.borders : null,
-      }),
-    });
-    setSaving(false);
-    if (!res.ok) {
-      const body = await res.json().catch(() => ({}));
-      return setError("Couldn't create it: " + (body.error || res.statusText));
-    }
-    const body = await res.json();
-    toast.success(`${body.tripNo} created`);
-    if (!another) return onCreated(body.id);
-
-    // Same job, next truck: keep the customer, route, cargo, price and
-    // dates; clear what's particular to one truck.
-    const fleet = data.trucks.find((t) => t.id === truckId)?.fleet_no;
-    setAdded((a) => [...a, fleet ? `${body.tripNo} (${fleet})` : body.tripNo]);
-    setTruckId("");
-    setDriverId("");
-    setContainerNo("");
-    setSealNo("");
-    setTried(false);
-    document.getElementById("nTruck")?.focus();
-    // Refreshes the Board, so the truck just used shows as on its trip.
-    await onAdded();
-  }
-
-  const activeCustomers = data.customers.filter((c) => c.is_active !== false);
-  const activeRoutes = data.routes.filter((r) => r.is_active !== false);
-  const pathsForRoute = data.routeBorderPaths.filter((p) => p.route_id === routeId);
-  const invalid = (k: keyof NewTripErrors) => (fieldErrors[k] ? { "aria-invalid": true, "aria-describedby": `${NEW_TRIP_FIELD_IDS[k]}-err` } : {});
-  const fieldError = (k: keyof NewTripErrors) =>
-    fieldErrors[k] ? <div className="field-err" id={`${NEW_TRIP_FIELD_IDS[k]}-err`}>{fieldErrors[k]}</div> : null;
-  const required = <span className="req" aria-hidden="true"> *</span>;
-
-  return (
-    <form className="panel-body" onSubmit={handleSubmit} noValidate>
-      {error ? <div className="note bad" ref={errorRef}>{error}</div> : null}
-      {added.length ? (
-        <div className="note good">Created {added.join(", ")}. Pick the next truck, or press Done.</div>
-      ) : null}
-
-      <h3 className="form-part">Customer &amp; cargo</h3>
-      <div className="field">
-        <label htmlFor="nCust">Customer{required}</label>
-        <select
-          id="nCust"
-          aria-required="true"
-          {...invalid("customer")}
-          value={customerId}
-          onChange={(e) => { setCustomerId(e.target.value); reprice({ customerId: e.target.value }); }}
-        >
-          <option value="">—</option>
-          {activeCustomers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
-        {fieldError("customer")}
-      </div>
-      <div className="field">
-        <label htmlFor="nRoute">Route{required}</label>
-        <select
-          id="nRoute"
-          aria-required="true"
-          {...invalid("route")}
-          value={routeId}
-          onChange={(e) => { setRouteId(e.target.value); setBorderPathId(""); reprice({ routeId: e.target.value }); applyEta(e.target.value, loadDate); }}
-        >
-          <option value="">—</option>
-          {activeRoutes.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
-        </select>
-        {fieldError("route")}
-      </div>
-      {pathsForRoute.length ? (
-        <div className="field">
-          <label htmlFor="nBorderPath">Border route</label>
-          <select id="nBorderPath" value={borderPathId} onChange={(e) => setBorderPathId(e.target.value)}>
-            <option value="">Default ({(activeRoutes.find((r) => r.id === routeId)?.borders || []).join(" → ") || "route's own path"})</option>
-            {pathsForRoute.map((p) => <option key={p.id} value={p.id}>{p.label} ({p.borders.join(" → ")})</option>)}
-          </select>
-        </div>
-      ) : null}
-      <div className="field">
-        <label htmlFor="nComm">Commodity</label>
-        <input id="nComm" type="text" placeholder="e.g. copper cathodes" value={commodity} onChange={(e) => { setCommodity(e.target.value); reprice({ commodity: e.target.value }); }} />
-      </div>
-      <div className="row">
-        <div className="field">
-          <label htmlFor="nTon">Tonnage (t)</label>
-          <input
-            id="nTon"
-            type="number"
-            step="0.001"
-            min="0"
-            {...invalid("tonnage")}
-            value={tonnage}
-            onChange={(e) => { setTonnage(e.target.value); reprice({ tonnage: e.target.value }); }}
-          />
-          {fieldError("tonnage")}
-        </div>
-        <div className="field">
-          <label htmlFor="nVol">Volume (m³)</label>
-          <input
-            id="nVol"
-            type="number"
-            step="0.001"
-            min="0"
-            {...invalid("volume")}
-            value={volumeCbm}
-            onChange={(e) => { setVolumeCbm(e.target.value); reprice({ volumeCbm: e.target.value }); }}
-          />
-          {fieldError("volume")}
-        </div>
-      </div>
-      <div className="field">
-        <label htmlFor="nRev">Revenue (USD){required}</label>
-        <input
-          id="nRev"
-          type="number"
-          step="0.01"
-          min="0"
-          aria-required="true"
-          {...invalid("revenue")}
-          value={revenue}
-          onChange={(e) => { setRevenue(e.target.value); setRevenueFrom(e.target.value.trim() ? "typed" : null); }}
-        />
-        {fieldError("revenue")}
-      </div>
-      <RateHint rate={rate} revenue={revenue} revenueFrom={revenueFrom} commodity={commodity} onDate={loadDate || companyToday} onUsePrice={takeRatePrice} onChooseCommodity={chooseCommodity} />
-
-      <h3 className="form-part">Truck &amp; schedule</h3>
-      <TruckDriverFields
-        idPrefix="n"
-        data={data}
-        truckId={truckId}
-        driverId={driverId}
-        onChange={(next) => { setTruckId(next.truckId); setDriverId(next.driverId); }}
-      />
-      <div className="row">
-        <div className="field">
-          <label htmlFor="nLoad">Planned load date</label>
-          <input id="nLoad" type="date" value={loadDate} onChange={(e) => { setLoadDate(e.target.value); reprice({ loadDate: e.target.value }); applyEta(routeId, e.target.value); }} />
-        </div>
-        <div className="field">
-          <label htmlFor="nEta">Planned ETA</label>
-          <input id="nEta" type="date" {...invalid("eta")} value={eta} onChange={(e) => { setEta(e.target.value); setEtaTyped(!!e.target.value); }} />
-          {fieldError("eta")}
-        </div>
-      </div>
-
-      <h3 className="form-part">Cargo papers</h3>
-      <div className="row">
-        <div className="field">
-          <label htmlFor="nCont">Container</label>
-          <input id="nCont" type="text" value={containerNo} onChange={(e) => setContainerNo(e.target.value)} />
-        </div>
-        <div className="field">
-          <label htmlFor="nSeal">Seal</label>
-          <input id="nSeal" type="text" value={sealNo} onChange={(e) => setSealNo(e.target.value)} />
-        </div>
-      </div>
-      <div className="field">
-        <label htmlFor="nAgent">Agent</label>
-        <input id="nAgent" type="text" placeholder="Clearing or booking agent" value={agentName} onChange={(e) => setAgentName(e.target.value)} />
-      </div>
-
-      <button className="primary" type="submit" name="create" disabled={saving}>
-        {saving ? "Creating…" : "Create trip"}
-      </button>
-      <button className="ghost" type="submit" name="another" disabled={saving}>Create and add another</button>
-      <button className="ghost" type="button" onClick={onCancel}>{added.length ? "Done" : "Cancel"}</button>
-    </form>
-  );
-}
-
-type NewTripErrors = Partial<Record<"customer" | "route" | "tonnage" | "volume" | "revenue" | "eta", string>>;
-// In the order they appear, so the first one wrong is the one focused.
-const NEW_TRIP_FIELD_IDS = { customer: "nCust", route: "nRoute", tonnage: "nTon", volume: "nVol", revenue: "nRev", eta: "nEta" } as const;
-
-function checkNewTrip(f: { customerId: string; routeId: string; tonnage: string; volumeCbm: string; revenue: string; loadDate: string; eta: string }): NewTripErrors {
-  const e: NewTripErrors = {};
-  const quantity = (v: string) => !v.trim() || (Number.isFinite(Number(v)) && Number(v) >= 0);
-  if (!f.customerId) e.customer = "Choose the customer.";
-  if (!f.routeId) e.route = "Choose the route.";
-  if (!quantity(f.tonnage)) e.tonnage = "Enter tonnes, 0 or more.";
-  if (!quantity(f.volumeCbm)) e.volume = "Enter m³, 0 or more.";
-  const rev = Number(f.revenue);
-  if (!f.revenue.trim() || !Number.isFinite(rev) || rev <= 0) e.revenue = "Enter the agreed price.";
-  if (f.eta && f.loadDate && f.eta < f.loadDate) e.eta = "Can't be before the planned load date.";
-  return e;
-}
-
-const addDays = (day: string, n: number) => {
-  const d = new Date(day + "T00:00:00Z");
-  d.setUTCDate(d.getUTCDate() + n);
-  return d.toISOString().slice(0, 10);
-};
-
-// A trip holds its truck and driver from allocation until delivery.
-const COMMITTED = new Set<TripStatus>(["allocated", "loading", "in_transit", "at_border"]);
-
-// Which trips each truck and driver is already on.
-function commitments(board: BoardTrip[], exceptTripId?: string) {
-  const trucks = new Map<string, BoardTrip[]>();
-  const drivers = new Map<string, BoardTrip[]>();
-  for (const t of board) {
-    if (t.trip_id === exceptTripId || !COMMITTED.has(t.status)) continue;
-    if (t.truck_id) trucks.set(t.truck_id, [...(trucks.get(t.truck_id) ?? []), t]);
-    if (t.driver_id) drivers.set(t.driver_id, [...(drivers.get(t.driver_id) ?? []), t]);
-  }
-  return { trucks, drivers };
-}
-
-const onTrips = (trips: BoardTrip[]) => trips.map((t) => `${t.trip_no} (${lab(t.status)})`).join(", ");
-
-// The driver on a truck's latest trip, if they're still active.
-function usualDriver(data: BootstrapPayload, truckId: string) {
-  const last = data.board
-    .filter((t) => t.truck_id === truckId && t.driver_id)
-    .sort((a, b) => b.trip_no.localeCompare(a.trip_no))[0];
-  return last && data.drivers.some((d) => d.id === last.driver_id && d.is_active !== false) ? last.driver_id : null;
-}
-
-// Truck and driver pickers for the New trip form and for allocating a
-// draft: each option says if it's already on a trip (still allowed -- a
+// Truck and driver pickers for allocating a draft: each option says if it's already on a trip (still allowed -- a
 // truck can be booked for its next job while it's on the road), and a
 // truck brings its usual driver along unless one was picked by hand.
 function TruckDriverFields({
@@ -1633,80 +1303,4 @@ function AllocateTrip({
       </div>
     </div>
   );
-}
-
-type RateInputs = { customerId: string; routeId: string; tonnage: string; volumeCbm: string; commodity: string; loadDate: string };
-type TripRate = (RatePick<RateCard> & { price: number | null; qty: number | null; needs: "tonnage" | "volume" | null }) | null;
-
-// The rate card that prices the form as filled in, and its price -- null
-// until a per-tonne or per-m³ card has the quantity it needs. Valid on
-// the load date, so a rate change takes effect from its own start date.
-function rateFor(cards: RateCard[], f: RateInputs, fallbackDate: string): TripRate {
-  if (!f.customerId || !f.routeId) return null;
-  const pick = pickRateCard(cards, { customerId: f.customerId, routeId: f.routeId, commodity: f.commodity, onDate: f.loadDate || fallbackDate });
-  const card = pick.card;
-  if (!card) return { ...pick, price: null, qty: null, needs: null };
-  const qty = card.rate_basis === "per_tonne" ? parseFloat(f.tonnage) : card.rate_basis === "per_cbm" ? parseFloat(f.volumeCbm) : 1;
-  if (!(Number.isFinite(qty) && qty > 0)) {
-    return { ...pick, price: null, qty: null, needs: card.rate_basis === "per_tonne" ? "tonnage" : "volume" };
-  }
-  return { ...pick, price: Math.round(Number(card.rate_amount) * qty * 100) / 100, qty, needs: null };
-}
-
-function RateHint({
-  rate,
-  revenue,
-  revenueFrom,
-  commodity,
-  onDate,
-  onUsePrice,
-  onChooseCommodity,
-}: {
-  rate: TripRate;
-  revenue: string;
-  revenueFrom: "rate" | "typed" | null;
-  commodity: string;
-  onDate: string;
-  onUsePrice: () => void;
-  onChooseCommodity: (commodity: string) => void;
-}) {
-  if (!rate) return null;
-  const box = (kind: "good" | "warn", body: ReactNode) => (
-    <div className="hint" style={{ color: kind === "good" ? "var(--settled)" : "var(--waiting)", margin: "-8px 0 13px" }}>{body}</div>
-  );
-  const choices = (buttons: ReactNode) => <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>{buttons}</div>;
-  const card = rate.card;
-
-  if (!card) {
-    if (rate.ambiguous) {
-      return box("warn", <>
-        This customer has a different rate for each commodity. Which is it?
-        {choices(rate.commodities.map((c) => (
-          <button key={c} type="button" className="chip" onClick={() => onChooseCommodity(c)}>{c}</button>
-        )))}
-      </>);
-    }
-    const typed = commodity.trim();
-    return box("warn",
-      typed && rate.commodities.length
-        ? `No rate card for ${typed} on this route (rates on file for ${rate.commodities.join(", ")}). Enter the agreed price.`
-        : rate.outOfDate
-          ? `No rate card for this customer and route is valid on ${onDate}. Enter the agreed price.`
-          : "No rate card for this pairing. Enter the agreed price.");
-  }
-
-  if (rate.needs) {
-    return box("warn", `${m2(card.rate_amount)} per ${rate.needs === "tonnage" ? "tonne" : "m³"}${card.commodity ? " · " + card.commodity : ""} — enter ${rate.needs} to calculate.`);
-  }
-
-  const unit = card.rate_basis === "per_tonne" ? "t" : "m³";
-  const detail = (card.commodity ? " · " + card.commodity : "")
-    + (card.rate_basis === "per_tonne" || card.rate_basis === "per_cbm" ? ` (${m2(card.rate_amount)} × ${rate.qty} ${unit})` : "");
-  if (revenue.trim() && Number(revenue) === rate.price) {
-    return box("good", `${revenueFrom === "typed" ? "Matches" : "Filled from"} the rate card${detail}`);
-  }
-  return box("warn", <>
-    The rate card price is {m2(rate.price)}{detail}.{revenueFrom === "typed" ? " Your price is kept." : ""}
-    {choices(<button type="button" className="chip" onClick={onUsePrice}>Use {m2(rate.price)}</button>)}
-  </>);
 }

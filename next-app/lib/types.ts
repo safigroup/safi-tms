@@ -95,6 +95,8 @@ export type BoardTrip = {
   // Extra charges the customer agreed to, in USD (part of what the trip
   // earned; margin_usd counts them). revenue_usd is the freight alone.
   extras_usd: number;
+  // The customer's own reference for the job (their PO, booking or BL).
+  customer_ref: string | null;
 };
 
 // One row of a trip's history: a status change (logged by the database

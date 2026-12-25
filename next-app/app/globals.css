@@ -10556,3 +10556,484 @@ li.sb-none {
     display: none
   }
 }
+
+/* Board: the New trip pop-up (app/(app)/board/new-trip.tsx) */
+.rec-dialog.nt-dialog {
+  width: min(1180px, calc(100vw - 32px))
+}
+
+.rec-head.nt-head {
+  align-items: center;
+  flex-wrap: wrap
+}
+
+.nt-head > div:first-child {
+  flex: 0 0 auto
+}
+
+.nt-from {
+  flex: 1 1 320px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  margin-left: auto;
+  max-width: 560px
+}
+
+.nt-from label {
+  flex: none;
+  font-size: 13px;
+  color: var(--ink-soft)
+}
+
+.nt-from select {
+  flex: 1 1 auto;
+  min-width: 0
+}
+
+.nt-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  align-items: start
+}
+
+.nt-main {
+  padding: 18px 24px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  min-width: 0;
+  border-right: 1px solid var(--rule)
+}
+
+.nt-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0
+}
+
+.nt-sec h3 {
+  margin: 0 0 10px;
+  font-family: var(--cond);
+  font-weight: 700;
+  font-size: 15px
+}
+
+.nt-sec-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  margin-bottom: 4px
+}
+
+.nt-sec-head h3 {
+  margin: 0
+}
+
+.nt-opt {
+  font-family: var(--sans);
+  font-weight: 400;
+  font-size: 12.5px;
+  color: var(--ink-soft)
+}
+
+.nt-note {
+  margin: 0 0 10px;
+  font-size: 13px;
+  color: var(--ink-soft)
+}
+
+.nt-grid {
+  display: grid;
+  column-gap: 14px;
+  min-width: 0
+}
+
+.nt-grid .field {
+  min-width: 0
+}
+
+.nt-grid.two {
+  grid-template-columns: repeat(2, minmax(0, 1fr))
+}
+
+.nt-grid.cargo {
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, .7fr) minmax(0, .7fr)
+}
+
+.nt-grid.rig {
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr)
+}
+
+fieldset.nt-paths {
+  margin: 0 0 13px;
+  padding: 0;
+  border: none;
+  min-width: 0
+}
+
+fieldset.nt-paths legend {
+  padding: 0;
+  margin-bottom: 6px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink-soft)
+}
+
+fieldset.nt-paths input {
+  accent-color: var(--stamp)
+}
+
+.hint.nt-rate {
+  margin-top: 4px
+}
+
+.hint.nt-rate.good {
+  color: var(--settled)
+}
+
+.hint.nt-rate.warn {
+  color: var(--waiting)
+}
+
+.nt-rate-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px
+}
+
+.nt-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--ink-soft)
+}
+
+.nt-count button {
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--field-bg);
+  color: var(--ink);
+  font: 600 16px var(--sans);
+  cursor: pointer
+}
+
+.nt-count button:disabled {
+  opacity: .45;
+  cursor: default
+}
+
+.nt-count output {
+  min-width: 22px;
+  text-align: center;
+  font-family: var(--mono);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink)
+}
+
+ul.nt-trucks {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  max-height: 300px;
+  overflow-y: auto
+}
+
+button.nt-truck {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: start;
+  padding: 10px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--field-bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13.5px;
+  text-align: left;
+  cursor: pointer
+}
+
+button.nt-truck:hover:not(:disabled) {
+  border-color: var(--stamp)
+}
+
+button.nt-truck.busy:not(.on) {
+  opacity: .72
+}
+
+button.nt-truck.on {
+  border-color: var(--stamp);
+  box-shadow: inset 0 0 0 1px var(--stamp);
+  background: var(--stamp-wash)
+}
+
+button.nt-truck:disabled {
+  opacity: .45;
+  cursor: default
+}
+
+button.nt-truck:focus-visible {
+  outline: 2px solid var(--stamp);
+  outline-offset: 2px
+}
+
+.nt-tick {
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  border: 2px solid var(--rule);
+  border-radius: 50%;
+  box-sizing: border-box
+}
+
+button.nt-truck.on .nt-tick {
+  border: 5px solid var(--stamp)
+}
+
+.nt-truck-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0
+}
+
+.nt-truck-name {
+  font-weight: 600
+}
+
+.nt-rigs {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px
+}
+
+.nt-rig {
+  padding: 10px 12px 0;
+  border: 1px solid var(--rule-soft);
+  border-radius: 10px;
+  background: var(--ground)
+}
+
+.nt-rig-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin-bottom: 8px
+}
+
+.nt-rig-n {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--ink-soft)
+}
+
+.nt-rig-truck {
+  font-weight: 600;
+  font-size: 13.5px
+}
+
+.nt-rig.empty .nt-rig-truck {
+  font-weight: 400;
+  color: var(--ink-soft)
+}
+
+button.nt-rig-x {
+  margin-left: auto;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--alert);
+  font: 600 12.5px var(--sans);
+  cursor: pointer
+}
+
+.nt-side {
+  position: sticky;
+  top: 0;
+  padding: 18px 20px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  background: var(--ground);
+  min-width: 0
+}
+
+.nt-what {
+  display: flex;
+  flex-direction: column;
+  gap: 3px
+}
+
+.nt-what-route {
+  font-family: var(--cond);
+  font-weight: 700;
+  font-size: 17px;
+  overflow-wrap: anywhere
+}
+
+.nt-money {
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  background: var(--card);
+  overflow: hidden
+}
+
+.nt-mrow {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--rule-soft);
+  font-size: 13.5px
+}
+
+.nt-mrow:last-of-type {
+  border-bottom: none
+}
+
+.nt-mrow.total {
+  font-weight: 600;
+  background: var(--pill-good-bg)
+}
+
+.nt-mrow.total .bt-num {
+  color: var(--settled)
+}
+
+.nt-mrow.total.neg {
+  background: var(--pill-bad-bg)
+}
+
+.nt-mrow.total.neg .bt-num {
+  color: var(--alert)
+}
+
+.nt-mnote {
+  margin: 0;
+  padding: 10px 14px;
+  border-top: 1px solid var(--rule-soft);
+  font-size: 12px;
+  color: var(--ink-soft)
+}
+
+.nt-box {
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  background: var(--card);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px
+}
+
+.nt-box-body {
+  font-size: 13.5px
+}
+
+.nt-box-body ul {
+  margin: 0;
+  padding-left: 18px
+}
+
+.nt-warn {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--pill-warn-bg);
+  border: 1px solid var(--pill-warn-border);
+  font-size: 13px
+}
+
+.nt-status {
+  font-size: 13px;
+  color: var(--ink-soft)
+}
+
+.nt-status b {
+  color: var(--ink)
+}
+
+@media(max-width:900px) {
+  .nt-body {
+    grid-template-columns: minmax(0, 1fr)
+  }
+
+  .nt-main {
+    border-right: none
+  }
+
+  .nt-side {
+    position: static;
+    border-top: 1px solid var(--rule)
+  }
+}
+
+@media(max-width:640px) {
+  .nt-main {
+    padding: 16px
+  }
+
+  .nt-side {
+    padding: 16px
+  }
+
+  .nt-grid.two,
+  .nt-grid.cargo,
+  .nt-grid.rig,
+  ul.nt-trucks {
+    grid-template-columns: minmax(0, 1fr)
+  }
+
+  .nt-from {
+    flex-basis: 100%;
+    order: 3;
+    max-width: none
+  }
+
+  .rec-dialog.nt-dialog {
+    width: 100vw
+  }
+
+  .rec-foot .nt-status {
+    flex-basis: 100%;
+    font-size: 12.5px
+  }
+
+  .nt-dialog .rec-foot .rec-btns {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    width: 100%
+  }
+
+  .nt-dialog .rec-foot .rec-btn {
+    padding: 0 10px
+  }
+
+  .nt-dialog .rec-foot .rec-btn.main {
+    grid-column: 1 / -1;
+    order: -1
+  }
+}

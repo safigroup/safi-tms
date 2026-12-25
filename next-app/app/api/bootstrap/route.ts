@@ -32,7 +32,7 @@ export async function GET() {
       return q.range(lo, hi) as unknown as PromiseLike<{ data: T[] | null; error: { message: string } | null }>;
     });
   type Row = Record<string, unknown>;
-  const [board, billable, ar, fx, customers, routes, trucks, drivers, rateCards, routeBorderPaths, routeCostTemplates, milestones, nonCancelledInvoices, charges] =
+  const [board, billable, ar, fx, customers, routes, trucks, drivers, rateCards, routeBorderPaths, routeCostTemplates, milestones, nonCancelledInvoices, charges, pendingDocs] =
     await Promise.all([
       list<Row>("trip_board", "*", [["actual_load_date", { ascending: false, nullsFirst: true }], ["trip_id"]]),
       list<Row>("billable", "*", [["trip_no", { ascending: false }], ["trip_id"]]),
@@ -63,6 +63,11 @@ export async function GET() {
           .order("id")
           .range(lo, hi),
       ),
+      // Papers still to come in, by trip: the Board flags only those due at
+      // the trip's stage.
+      allRows<{ trip_id: string; doc_type: string }>((lo, hi) =>
+        admin.from("trip_documents").select("trip_id, doc_type").eq("org_id", orgId).eq("status", "pending").order("id").range(lo, hi),
+      ),
     ]);
 
   // Their lines, a hundred invoices at a time so the filter never outgrows
@@ -87,7 +92,7 @@ export async function GET() {
     }
   }
 
-  const sources = { board, billable, ar, fx, customers, routes, trucks, drivers, rateCards, routeBorderPaths, routeCostTemplates, milestones, invoicedTotals: nonCancelledInvoices, invoicedLines, charges };
+  const sources = { board, billable, ar, fx, customers, routes, trucks, drivers, rateCards, routeBorderPaths, routeCostTemplates, milestones, invoicedTotals: nonCancelledInvoices, invoicedLines, charges, pendingDocs };
   const fetchErrors = Object.entries(sources)
     .filter(([, r]) => r.error)
     .map(([name]) => name);
@@ -158,6 +163,7 @@ export async function GET() {
       unit_price: Number(c.unit_price),
       amount: Number(c.amount),
     })),
+    pendingDocs: pendingDocs.rows,
     ar: ar.rows,
     fx: fx.rows,
     customers: customers.rows,

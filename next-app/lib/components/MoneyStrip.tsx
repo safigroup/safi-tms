@@ -23,8 +23,18 @@ export function MoneyStrip({ trip, funds }: { trip: BoardTrip; funds?: { allocat
       </div>
       <div>
         <span className="k">{running ? "Margin so far" : "Margin"}</span>
-        <span className={"v " + (margin >= 0 ? "pos" : "neg")}>{m2(margin)}</span>
-        <span className="n">{trip.margin_pct != null ? `${trip.margin_pct}%` : "—"}</span>
+        {/* With nothing spent yet, the margin would read as 100%. */}
+        {trip.cost_entries ? (
+          <>
+            <span className={"v " + (margin >= 0 ? "pos" : "neg")}>{m2(margin)}</span>
+            <span className="n">{trip.margin_pct != null ? `${trip.margin_pct}%` : "—"}</span>
+          </>
+        ) : (
+          <>
+            <span className="v">—</span>
+            <span className="n">no costs yet</span>
+          </>
+        )}
       </div>
       {funds && funds.allocated > 0 ? (
         <div>

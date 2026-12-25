@@ -5853,11 +5853,13 @@ details.bulk-import[open] > summary h2::after {
 }
 
 /* in the narrow trip panel the three figures sit closer and stay on one line */
-.trip-card .money-strip > div {
+.trip-card .money-strip > div,
+.trip-money .money-strip > div {
   padding: 9px 10px
 }
 
-.trip-card .money-strip .v {
+.trip-card .money-strip .v,
+.trip-money .money-strip .v {
   font-size: 13px;
   white-space: nowrap
 }
@@ -9902,5 +9904,655 @@ button.primary.dk-add {
   .es-prices li > button,
   .es-prices li > span:last-child {
     grid-column: 2
+  }
+}
+
+/* Board: table and By stage views, the trip panel beside them
+   (app/(app)/board/views.tsx, next-step.tsx) */
+/* The table has the width to itself until a trip is opened beside it. */
+.grid.board-grid {
+  grid-template-columns: minmax(0, 1fr)
+}
+
+.grid.board-grid.table:not(.has-detail) .board-detail {
+  display: none
+}
+
+.grid.board-grid.table.has-detail {
+  grid-template-columns: minmax(0, 1fr) 420px
+}
+
+@media(min-width:1600px) {
+  .grid.board-grid.table.has-detail {
+    grid-template-columns: minmax(0, 1fr) 480px
+  }
+}
+
+@media(max-width:1000px) {
+  .grid.board-grid {
+    grid-template-columns: minmax(0, 1fr)
+  }
+}
+
+.board-main {
+  container-type: inline-size
+}
+
+.board-main .board-tools {
+  padding-top: 14px
+}
+
+.board-main .chips.board-chips {
+  padding: 10px 18px 12px
+}
+
+.bt-wrap {
+  overflow-x: auto;
+  border-top: 1px solid var(--rule)
+}
+
+.bt-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-variant-numeric: tabular-nums
+}
+
+.bt-table th.bt-c-trip {
+  width: 30%
+}
+
+.bt-table th.bt-truck {
+  width: 18%
+}
+
+.bt-table th.bt-c-next {
+  width: 17%
+}
+
+.bt-nowrap {
+  white-space: nowrap
+}
+
+.bt-table th {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+  text-align: left;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--rule);
+  white-space: nowrap
+}
+
+.bt-table td {
+  padding: 11px 12px;
+  border-bottom: 1px solid var(--rule-soft);
+  vertical-align: top;
+  font-size: 13.5px;
+  line-height: 1.4
+}
+
+.bt-table th:first-child,
+.bt-table td:first-child {
+  padding-left: 18px
+}
+
+.bt-table th:last-child,
+.bt-table td:last-child {
+  padding-right: 18px
+}
+
+.bt-table tbody tr {
+  cursor: pointer
+}
+
+.bt-table tbody tr:hover td {
+  background: var(--stamp-wash)
+}
+
+.bt-table tbody tr.sel td {
+  background: var(--stamp-wash);
+  box-shadow: inset 0 1px 0 var(--stamp), inset 0 -1px 0 var(--stamp)
+}
+
+.bt-table tbody tr.sel td:first-child {
+  box-shadow: inset 3px 0 0 var(--stamp), inset 0 1px 0 var(--stamp), inset 0 -1px 0 var(--stamp)
+}
+
+.bt-table tbody tr:last-child td {
+  border-bottom: none
+}
+
+.bt-table tr.bt-empty td {
+  cursor: default;
+  color: var(--ink-soft);
+  padding: 22px 18px;
+  background: none
+}
+
+.bt-r {
+  text-align: right !important
+}
+
+button.bt-open {
+  padding: 0;
+  border: none;
+  background: none;
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  color: var(--ink);
+  cursor: pointer
+}
+
+button.bt-open:focus-visible {
+  outline: 2px solid var(--stamp);
+  outline-offset: 2px;
+  border-radius: 3px
+}
+
+.bt-cust {
+  font-weight: 600;
+  overflow-wrap: anywhere
+}
+
+.bt-sub {
+  font-size: 12px;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere
+}
+
+.bt-sub.warn,
+.warn-text {
+  color: var(--waiting)
+}
+
+.bt-where {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px
+}
+
+.bt-late {
+  color: var(--alert);
+  font-weight: 600
+}
+
+.bt-num {
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap
+}
+
+.bt-num.pos {
+  color: var(--settled)
+}
+
+.bt-num.neg {
+  color: var(--alert)
+}
+
+.bt-next {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-weight: 600
+}
+
+.bt-next.go {
+  color: var(--stamp)
+}
+
+.bt-next.warn {
+  color: var(--waiting)
+}
+
+.bt-next.bill {
+  color: var(--settled)
+}
+
+.bt-next.plain,
+.bt-next.done {
+  color: var(--ink);
+  font-weight: 500
+}
+
+.bt-truck-inline {
+  display: none
+}
+
+/* A narrow list (the trip open beside it): truck and driver go under the trip. */
+@container (max-width: 880px) {
+  .bt-table .bt-truck {
+    display: none
+  }
+
+  .bt-table th.bt-c-trip {
+    width: 42%
+  }
+
+  .bt-table .bt-truck-inline {
+    display: block
+  }
+}
+
+@media(max-width:760px) {
+  .bt-table thead {
+    display: none
+  }
+
+  .bt-table,
+  .bt-table tbody,
+  .bt-table tr,
+  .bt-table td {
+    display: block
+  }
+
+  .bt-table tr {
+    position: relative;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--rule-soft)
+  }
+
+  .bt-table td,
+  .bt-table th:first-child,
+  .bt-table td:first-child,
+  .bt-table td:last-child {
+    padding: 2px 0;
+    border: none
+  }
+
+  .bt-table td.bt-truck {
+    display: none
+  }
+
+  .bt-table .bt-truck-inline {
+    display: block
+  }
+
+  .bt-table td.bt-r {
+    position: absolute;
+    top: 12px;
+    right: 16px
+  }
+
+  .bt-table td:first-child {
+    padding-right: 96px
+  }
+
+  .bt-table td.bt-blank {
+    display: none
+  }
+
+  .bt-table td[data-label="Where"],
+  .bt-table td[data-label="Timing"],
+  .bt-table td[data-label="Next"] {
+    display: inline-block;
+    vertical-align: top;
+    margin: 6px 14px 0 0
+  }
+
+  .bt-table tbody tr.sel td,
+  .bt-table tbody tr.sel td:first-child,
+  .bt-table tbody tr:hover td {
+    background: none;
+    box-shadow: none
+  }
+}
+
+@media(max-width:600px) {
+  .board-main .board-tools {
+    flex-wrap: wrap
+  }
+
+  .board-main .board-tools input {
+    flex: 1 1 100%
+  }
+}
+
+/* By stage: one column per stage, scrolling sideways when they don't fit */
+.sb-wrap {
+  overflow-x: auto;
+  border-top: 1px solid var(--rule);
+  padding: 14px 18px 18px
+}
+
+.sb-cols {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(208px, 1fr));
+  gap: 12px;
+  align-items: start
+}
+
+.sb-col {
+  background: var(--ground);
+  border: 1px solid var(--rule-soft);
+  border-radius: var(--radius-sm);
+  padding: 10px;
+  min-width: 0
+}
+
+h3.sb-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 0 8px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--ink-soft)
+}
+
+.sb-count {
+  font-size: 12px;
+  color: var(--ink)
+}
+
+ul.sb-cards {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px
+}
+
+button.sb-card {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 11px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer
+}
+
+button.sb-card:hover {
+  border-color: var(--stamp)
+}
+
+button.sb-card.sel {
+  border-color: var(--stamp);
+  box-shadow: inset 0 0 0 1px var(--stamp)
+}
+
+button.sb-card:focus-visible {
+  outline: 2px solid var(--stamp);
+  outline-offset: 2px
+}
+
+.sb-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px
+}
+
+.sb-cust {
+  font-weight: 600;
+  overflow-wrap: anywhere
+}
+
+.sb-next {
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--rule-soft);
+  font-weight: 600;
+  font-size: 12.5px
+}
+
+.sb-next.go {
+  color: var(--stamp)
+}
+
+.sb-next.warn {
+  color: var(--waiting)
+}
+
+.sb-next.bill {
+  color: var(--settled)
+}
+
+.sb-next.plain,
+.sb-next.done {
+  color: var(--ink-soft)
+}
+
+li.sb-none {
+  font-size: 12.5px;
+  color: var(--ink-soft);
+  padding: 4px 2px
+}
+
+/* By stage: the trip opens as a drawer over the columns */
+.board-grid.stage .board-detail:not(.open) {
+  display: none
+}
+
+.panel-head .board-close {
+  display: none
+}
+
+@media(min-width:1001px) {
+  .board-grid.stage .board-detail.open {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: min(520px, 100vw);
+    z-index: 60;
+    border-radius: 0;
+    border-top: none;
+    border-bottom: none;
+    overflow-y: auto;
+    box-shadow: var(--shadow-pop)
+  }
+
+  .board-grid.stage .board-detail.open .panel-head {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--card)
+  }
+
+  .board-grid.stage .panel-head .board-close {
+    display: inline-flex;
+    font-size: 18px;
+    line-height: 1
+  }
+
+  .board-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 59;
+    background: rgba(16, 24, 40, .32)
+  }
+}
+
+@media(max-width:1000px) {
+  .board-scrim {
+    display: none
+  }
+}
+
+/* The trip panel: next step first */
+.trip-panel {
+  display: flex;
+  flex-direction: column
+}
+
+.d-sec.next-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: var(--stamp-wash)
+}
+
+.d-sec.next-block h3 {
+  margin-bottom: 0
+}
+
+.next-main {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 44px;
+  box-sizing: border-box;
+  padding: 0 18px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: var(--stamp);
+  color: #fff;
+  font-family: var(--sans);
+  font-weight: 600;
+  font-size: 15px;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color .12s ease
+}
+
+.next-main:hover {
+  background: var(--stamp-hover);
+  color: #fff
+}
+
+.next-main:disabled {
+  opacity: .55;
+  cursor: default
+}
+
+.next-acts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px
+}
+
+.next-acts .act {
+  text-align: center
+}
+
+.next-read {
+  font-weight: 600
+}
+
+.when {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px
+}
+
+.when-k {
+  font-size: 13px;
+  color: var(--ink-soft)
+}
+
+.when-seg {
+  display: inline-flex;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--card)
+}
+
+.when-seg button {
+  border: none;
+  background: none;
+  padding: 6px 14px;
+  font: 500 13px var(--sans);
+  color: var(--ink-soft);
+  cursor: pointer
+}
+
+.when-seg button.on {
+  background: var(--stamp);
+  color: #fff;
+  font-weight: 600
+}
+
+.when input[type="datetime-local"] {
+  width: auto;
+  flex: 1 1 200px;
+  min-width: 0
+}
+
+.when input[aria-invalid="true"] {
+  border-color: var(--alert)
+}
+
+.next-bill {
+  font-size: 13px;
+  padding-top: 8px;
+  border-top: 1px solid var(--rule)
+}
+
+.pod-step {
+  display: flex;
+  flex-direction: column;
+  gap: 10px
+}
+
+.pod-step .field {
+  margin: 0
+}
+
+.d-sec.trip-money {
+  padding-top: 0
+}
+
+.trip-tabs {
+  display: flex;
+  gap: 22px;
+  padding: 0 18px;
+  border-bottom: 1px solid var(--rule)
+}
+
+.trip-tabs button {
+  border: none;
+  background: none;
+  padding: 12px 0 9px;
+  font: 500 14px var(--sans);
+  color: var(--ink-soft);
+  border-bottom: 3px solid transparent;
+  cursor: pointer
+}
+
+.trip-tabs button.on {
+  color: var(--ink);
+  font-weight: 600;
+  border-bottom-color: var(--stamp)
+}
+
+/* On a phone the trip fills the screen: its next step stays at the bottom. */
+@media(max-width:1000px) {
+  .board-detail.open .trip-panel .d-sec.next-block {
+    order: 99;
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    background: var(--card);
+    border-top: 1px solid var(--rule);
+    box-shadow: 0 -6px 18px rgba(16, 24, 40, .08);
+    padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px))
+  }
+
+  .board-detail.open .trip-panel .d-sec.next-block h3 {
+    display: none
   }
 }

@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { getAuthedOrgContext } from "@/lib/auth/getAuthedOrgContext";
 import { CAN_MANAGE_TRIPS } from "@/lib/auth/permissions";
-import { dayIn, validTimeZone } from "@/lib/format";
-import { checkTimes, tripMilestones, type Milestone, type TimeEdits } from "@/lib/trips/milestones";
+import { validTimeZone } from "@/lib/format";
+import { checkTimes, correctionPayload, sameMilestoneValue as sameValue, tripMilestones, type TimeEdits } from "@/lib/trips/milestones";
 
 // Corrects a trip's milestone times (the Board's Edit times): the load
 // date (the planned one until the trip starts loading), loading started, departed, each border arrival/clearance, delivered
@@ -85,22 +85,8 @@ export async function POST(
     return NextResponse.json({ error: "Some times need fixing.", errors }, { status: 400 });
   }
 
-  const tripChanges: Record<string, string> = {};
-  const eventChanges: { id: string; at: string }[] = [];
-  const additions: { kind: string; location: string; at: string }[] = [];
-  const audit: { field: string; old: string | null; new: string }[] = [];
-  for (const [key, to] of Object.entries(edits)) {
-    const m = byKey.get(key)!;
-    if (sameValue(m, m.value, to)) continue;
-    if (m.tripField) tripChanges[m.tripField] = to;
-    if (m.eventId) eventChanges.push({ id: m.eventId, at: to });
-    else if (m.add) additions.push({ kind: m.add.kind, location: m.add.location, at: to });
-    // The POD document's date is the company's calendar day, as when it's
-    // marked received with the button.
-    if (key === "pod") tripChanges.pod_received_on = dayIn(ctx.timeZone)(to);
-    audit.push({ field: m.name, old: m.value, new: to });
-  }
-  if (!audit.length) {
+  const payload = correctionPayload(ms, edits, ctx.timeZone);
+  if (!payload.audit.length) {
     return NextResponse.json({ ok: true, changed: 0 });
   }
 
@@ -108,15 +94,10 @@ export async function POST(
     p_trip: id,
     p_org: ctx.orgId,
     p_user: ctx.userId,
-    p_changes: { trip: tripChanges, events: eventChanges, add: additions, audit },
+    p_changes: payload,
   });
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 400 });
   }
-  return NextResponse.json({ ok: true, changed: audit.length });
-}
-
-function sameValue(m: Milestone, a: string | null, b: string | null) {
-  if (a === null || b === null) return a === b;
-  return m.type === "date" ? a === b : Date.parse(a) === Date.parse(b);
+  return NextResponse.json({ ok: true, changed: payload.audit.length });
 }

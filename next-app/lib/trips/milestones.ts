@@ -257,6 +257,39 @@ export function checkTimes(ms: Milestone[], edits: TimeEdits, now: number, timeZ
   return errors;
 }
 
+// What correct_trip_times is given for a set of checked edits: trip
+// columns, history entries moved, crossings added, and an edit-history row
+// for each. Edits equal to what's recorded are left out (audit is then
+// empty: nothing to save).
+export type CorrectionPayload = {
+  trip: Record<string, string>;
+  events: { id: string; at: string }[];
+  add: { kind: string; location: string; at: string }[];
+  audit: { field: string; old: string | null; new: string }[];
+};
+
+export function sameMilestoneValue(m: Milestone, a: string | null, b: string | null) {
+  if (a === null || b === null) return a === b;
+  return m.type === "date" ? a === b : Date.parse(a) === Date.parse(b);
+}
+
+export function correctionPayload(ms: Milestone[], edits: TimeEdits, companyTimeZone: string): CorrectionPayload {
+  const byKey = new Map(ms.map((m) => [m.key, m]));
+  const out: CorrectionPayload = { trip: {}, events: [], add: [], audit: [] };
+  for (const [key, to] of Object.entries(edits)) {
+    const m = byKey.get(key);
+    if (!m || sameMilestoneValue(m, m.value, to)) continue;
+    if (m.tripField) out.trip[m.tripField] = to;
+    if (m.eventId) out.events.push({ id: m.eventId, at: to });
+    else if (m.add) out.add.push({ kind: m.add.kind, location: m.add.location, at: to });
+    // The POD document's date is the company's calendar day, as when it's
+    // marked received with the button.
+    if (key === "pod") out.trip.pod_received_on = dayIn(companyTimeZone)(to);
+    out.audit.push({ field: m.name, old: m.value, new: to });
+  }
+  return out;
+}
+
 // Edit-history fields written by a time correction (and by Edit trip
 // before these moved here).
 const TIME_FIELDS = new Set(["Planned load date", "Load date", "Loading started", "Departed", "Delivered", "POD received", "actual_load_date", "actual_delivery_at"]);

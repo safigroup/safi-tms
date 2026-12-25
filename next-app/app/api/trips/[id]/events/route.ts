@@ -15,22 +15,25 @@ export async function GET(
   }
 
   const { id } = await params;
-  const { data: trip } = await ctx.admin
-    .from("trips")
-    .select("id, created_at")
-    .eq("id", id)
-    .eq("org_id", ctx.orgId)
-    .maybeSingle();
+  // Side by side: both are scoped to the company, so the history is only
+  // used once the trip is found to be theirs.
+  const [{ data: trip }, { data: rows, error }] = await Promise.all([
+    ctx.admin
+      .from("trips")
+      .select("id, created_at")
+      .eq("id", id)
+      .eq("org_id", ctx.orgId)
+      .maybeSingle(),
+    ctx.admin
+      .from("trip_events")
+      .select("id, event_type, location, occurred_at, from_status, to_status, recorded_by, detail")
+      .eq("trip_id", id)
+      .eq("org_id", ctx.orgId)
+      .order("occurred_at"),
+  ]);
   if (!trip) {
     return NextResponse.json({ error: "trip not found" }, { status: 404 });
   }
-
-  const { data: rows, error } = await ctx.admin
-    .from("trip_events")
-    .select("id, event_type, location, occurred_at, from_status, to_status, recorded_by, detail")
-    .eq("trip_id", id)
-    .eq("org_id", ctx.orgId)
-    .order("occurred_at");
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 400 });
   }

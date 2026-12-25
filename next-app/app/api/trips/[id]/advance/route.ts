@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 import { getAuthedOrgContext } from "@/lib/auth/getAuthedOrgContext";
 import { CAN_MANAGE_TRIPS, CAN_OVERRIDE_RECORDS } from "@/lib/auth/permissions";
+import { applyLoggedAt, checkLoggedAt, readLoggedAt, type LoggedStep } from "@/lib/trips/loggedAt";
+
+// The steps that can be logged at an earlier time ("When? Earlier" on the
+// Board): their time is a milestone the trip keeps.
+const TIMED = new Set(["loading", "in_transit", "delivered"]);
 
 export async function POST(
   request: Request,
@@ -48,6 +53,20 @@ export async function POST(
     if (trailer && trailer.length > 40) {
       return NextResponse.json({ error: "That trailer plate is too long." }, { status: 400 });
     }
+  }
+
+  // An earlier time for the step, checked before anything changes.
+  const when = readLoggedAt(body);
+  if (when === undefined) {
+    return NextResponse.json({ error: "That time isn't valid." }, { status: 400 });
+  }
+  if (when && !TIMED.has(status)) {
+    return NextResponse.json({ error: "Only loading, departing and delivery can be given an earlier time." }, { status: 400 });
+  }
+  const step = { kind: "status", to: status } as LoggedStep;
+  if (when) {
+    const why = await checkLoggedAt(ctx, id, step, when.at, when.timeZone);
+    if (why) return NextResponse.json({ error: why }, { status: 400 });
   }
 
   // Allocating names the truck and driver in the same step -- a trip
@@ -99,5 +118,6 @@ export async function POST(
     }
   }
 
-  return NextResponse.json({ ok: true });
+  const warning = when ? await applyLoggedAt(ctx, id, step, when.at, when.timeZone) : null;
+  return NextResponse.json({ ok: true, warning });
 }

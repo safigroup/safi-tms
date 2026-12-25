@@ -1,20 +1,25 @@
 "use client";
 
 import { bootstrapProblem, useBootstrap } from "@/lib/components/Bootstrap";
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { m0, m2, today, waitLabel } from "@/lib/format";
+import { dayIn, m0, m2, today, waitLabel } from "@/lib/format";
+import { dayLabel } from "@/lib/reports/periods";
+import { billingWork } from "@/lib/billing/work";
+import { billingState, nextStep, papersDue, pendingByTrip, timingLabel } from "@/lib/trips/nextStep";
+import { StageBoard, TripTable, statusLabel, type RowContext } from "./views";
+import { addPod, usePodDocument, useWhen, WhenPicker, type When } from "./next-step";
 import { useBusyGroup } from "@/lib/useBusyGroup";
 import { PageLoading } from "@/lib/components/Loading";
-import { buildTimeline, routeProgress, type Stop } from "@/lib/trips/timeline";
+import { buildTimeline, placeName, routeProgress, type Stop } from "@/lib/trips/timeline";
 import { checkTimes, isTimeField, tripMilestones, type Milestone, type TimeEdits } from "@/lib/trips/milestones";
 import type { AuditLogEntry, BoardTrip, BootstrapPayload, RateCard, TripEvent, TripStatus } from "@/lib/types";
 import { pickRateCard, type RatePick } from "@/lib/rates/pickRateCard";
 import { useCompanyTimeZone } from "@/lib/components/CompanyTimeZone";
 import { PageBand } from "@/lib/components/PageBand";
-import { RouteTrack, TruckIcon } from "@/lib/components/RouteTrack";
+import { TruckIcon } from "@/lib/components/RouteTrack";
 import { MoneyStrip } from "@/lib/components/MoneyStrip";
 import { STATUS_PILL } from "@/lib/trips/status";
 
@@ -34,16 +39,6 @@ const FILTERS: [string, string, (t: BoardTrip) => boolean][] = [
   ["all", "All", () => true],
 ];
 
-const NEXT: Record<string, [TripStatus, string][]> = {
-  // draft -> allocated goes through AllocateTrip, which asks for the truck and driver.
-  allocated: [["loading", "Start loading"]],
-  loading: [["in_transit", "Depart"]],
-  in_transit: [["delivered", "Mark delivered"]],
-  at_border: [],
-  delivered: [],
-  pod_received: [["invoiced", "Mark invoiced"]],
-  invoiced: [["closed", "Close trip"]],
-};
 
 const lab = (s: string) => s.replace(/_/g, " ");
 
@@ -87,6 +82,13 @@ function matchesSearch(t: BoardTrip, q: string) {
 const CAN_MANAGE_TRIPS = ["owner", "admin", "ops"];
 const CAN_OVERRIDE_RECORDS = ["owner", "admin"];
 
+type View = "table" | "stage";
+const VIEW_KEY = "board-view";
+const VIEWS: { key: View; label: string }[] = [
+  { key: "table", label: "Table" },
+  { key: "stage", label: "By stage" },
+];
+
 export default function BoardPage() {
   const searchParams = useSearchParams();
   // The company's data, shared with every page (lib/components/Bootstrap.tsx);
@@ -96,6 +98,7 @@ export default function BoardPage() {
   const error = bootstrapProblem(boot);
   const load = async () => { await boot.refresh(); };
   const loadedAt = boot.loadedAt ?? 0;
+  const timeZone = useCompanyTimeZone();
   // ?filter= and ?trip= let the Overview link straight to a stage or a trip.
   const [filter, setFilter] = useState(() => {
     const wanted = searchParams.get("filter");
@@ -105,7 +108,24 @@ export default function BoardPage() {
   const [sort, setSort] = useState("trip");
   const [selected, setSelected] = useState<string | null>(() => searchParams.get("trip"));
   const [showNewTrip, setShowNewTrip] = useState(false);
-
+  // Table or By stage, remembered in this browser (?view= wins).
+  const [view, setViewState] = useState<View>(() => {
+    const wanted = searchParams.get("view");
+    if (wanted === "table" || wanted === "stage") return wanted;
+    try {
+      return localStorage.getItem(VIEW_KEY) === "stage" ? "stage" : "table";
+    } catch {
+      return "table";
+    }
+  });
+  function setView(v: View) {
+    setViewState(v);
+    try {
+      localStorage.setItem(VIEW_KEY, v);
+    } catch {
+      // not remembered; the choice still applies
+    }
+  }
 
   if (!data) return <PageLoading kicker="Board" figs={4} />;
 
@@ -129,7 +149,13 @@ export default function BoardPage() {
   const detailOpen = showNewTrip || !!selectedTrip;
   const closeDetail = () => { setSelected(null); setShowNewTrip(false); };
   const canWrite = CAN_MANAGE_TRIPS.includes(data.role);
-  const routeById = new Map(data.routes.map((r) => [r.id, r]));
+  const work = billingWork(data, timeZone);
+  const ctx: RowContext = { work, pending: pendingByTrip(data), timeZone, now: loadedAt };
+  const open = (id: string) => { setSelected(id); setShowNewTrip(false); };
+  const peek = (id: string) => {
+    const t = all.find((x) => x.trip_id === id);
+    if (t) peekHistory(t);
+  };
 
   const activeCount = all.filter((t) => !["closed", "invoiced"].includes(t.status)).length;
 
@@ -147,28 +173,28 @@ export default function BoardPage() {
           </button>
         ) : null}
         figs={[
-          { key: "rolling", k: "On the road", v: rolling.length, n: "loading, in transit or at a border", on: filter === "rolling", onClick: () => setFilter("rolling") },
+          { key: "rolling", k: "On the road", v: rolling.length, n: "loading, in transit or at a border", on: view === "table" && filter === "rolling", onClick: () => { setView("table"); setFilter("rolling"); } },
           {
             key: "border",
             k: "At border now",
             v: atBorder.length,
             tone: longestHours >= 24 ? "warn" : undefined,
             n: longest
-              ? `Longest: ${longest.trip_no} at ${(longest.last_border || "border").split("/")[0].trim()}, ${waitLabel(longest.last_border_at!, loadedAt)}`
+              ? `Longest: ${longest.trip_no} at ${placeName(longest.last_border)}, ${waitLabel(longest.last_border_at!, loadedAt)}`
               : atBorder.length ? "waiting times not logged" : "none waiting",
-            on: filter === "border",
-            onClick: () => setFilter("border"),
+            on: view === "table" && filter === "border",
+            onClick: () => { setView("table"); setFilter("border"); },
           },
-          { key: "late", k: "Late", v: late.length, tone: late.length ? "bad" : undefined, n: late.length ? late.map((t) => t.trip_no).join(", ") : "all on schedule", on: filter === "late", onClick: () => setFilter("late") },
-          { key: "pod", k: "Awaiting POD", v: pod.length, tone: pod.length ? "warn" : undefined, n: podHeld > 0 ? `${m0(podHeld)} held until POD` : "nothing held back", on: filter === "pod", onClick: () => setFilter("pod") },
+          { key: "late", k: "Late", v: late.length, tone: late.length ? "bad" : undefined, n: late.length ? late.map((t) => t.trip_no).join(", ") : "all on schedule", on: view === "table" && filter === "late", onClick: () => { setView("table"); setFilter("late"); } },
+          { key: "pod", k: "Awaiting POD", v: pod.length, tone: pod.length ? "warn" : undefined, n: podHeld > 0 ? `${m0(podHeld)} held until POD` : "nothing held back", on: view === "table" && filter === "pod", onClick: () => { setView("table"); setFilter("pod"); } },
         ]}
+        label="Board"
+        tabs={VIEWS}
+        tab={view}
+        onTab={(k) => setView(k as View)}
       />
-      <div className="grid">
-        <div className="panel">
-          <div className="panel-head">
-            <h2>Trips</h2>
-            <span className="r-min">{rows.length} shown</span>
-          </div>
+      <div className={"grid board-grid " + view + (detailOpen ? " has-detail" : "")}>
+        <div className="panel board-main">
           <div className="board-tools">
             <input
               type="search"
@@ -177,79 +203,57 @@ export default function BoardPage() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
-            <select aria-label="Sort trips" value={sort} onChange={(e) => setSort(e.target.value)}>
-              {SORTS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-            </select>
+            {view === "table" ? (
+              <select aria-label="Sort trips" value={sort} onChange={(e) => setSort(e.target.value)}>
+                {SORTS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+              </select>
+            ) : null}
           </div>
-          <div className="chips board-chips">
-            {FILTERS.map(([key, label, fn]) => (
-              <button
-                key={key}
-                className={"chip" + (filter === key ? " on" : "")}
-                onClick={() => setFilter(key)}
-              >
-                {label}
-                <span className="c">{board.filter(fn).length}</span>
-              </button>
-            ))}
-          </div>
-          <ul className="list board-list">
-            {rows.length ? (
-              rows.map((t) => {
-                const m = Number(t.margin_usd || 0);
-                return (
-                  <li
-                    key={t.trip_id}
-                    className={"tap" + (selected === t.trip_id ? " sel" : "")}
-                    onClick={() => { setSelected(t.trip_id); setShowNewTrip(false); }}
+          {view === "table" ? (
+            <>
+              <div className="chips board-chips">
+                {FILTERS.map(([key, label, fn]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    className={"chip" + (filter === key ? " on" : "")}
+                    aria-pressed={filter === key}
+                    onClick={() => setFilter(key)}
                   >
-                    <div style={{ minWidth: 0 }}>
-                      <div className="row-top">
-                        <span className="r-no">{t.trip_no}</span>
-                        <span className={"pill " + (PILL[t.status] || "grey")}>{lab(t.status)}</span>
-                        {t.over_target ? (
-                          <span className="pill bad">day {t.days_running} of {t.target_days}</span>
-                        ) : t.days_running ? (
-                          <span className="pill grey">day {t.days_running}{t.target_days ? ` of ${t.target_days}` : ""}</span>
-                        ) : null}
-                        {t.last_border && ["in_transit", "at_border"].includes(t.status) ? (
-                          <span className="pill violet">{t.status === "at_border" ? "at " : "cleared "}{t.last_border.split("/")[0].trim()}</span>
-                        ) : null}
-                        {t.docs_pending ? (
-                          <span className="pill warn">{t.docs_pending} doc{t.docs_pending > 1 ? "s" : ""} pending</span>
-                        ) : null}
-                        {t.status === "delivered" && !t.pod_in_hand ? (
-                          <span className="pill warn">no POD</span>
-                        ) : null}
-                      </div>
-                      <div className="r-title">{t.customer}</div>
-                      <div className="r-sub">
-                        {t.route}
-                        {t.fleet_no ? " · " + t.fleet_no : ""}
-                        {t.driver ? " · " + t.driver : ""}
-                      </div>
-                      <RouteTrack trip={t} route={routeById.get(t.route_id)} />
-                    </div>
-                    <div className="r-right">
-                      <div className={"r-amt " + (m >= 0 ? "pos" : "neg")}>{m0(m)}</div>
-                      <div className="r-min">{t.margin_pct != null ? t.margin_pct + "%" : "—"}</div>
-                      <div className="r-min">{t.cost_entries} costs</div>
-                    </div>
-                  </li>
-                );
-              })
-            ) : (
-              <li className="empty">{q ? `No trips match "${search.trim()}".` : "Nothing here."}</li>
-            )}
-          </ul>
+                    {label}
+                    <span className="c">{board.filter(fn).length}</span>
+                  </button>
+                ))}
+              </div>
+              <TripTable
+                rows={rows}
+                selected={selected}
+                onSelect={open}
+                onPeek={peek}
+                ctx={ctx}
+                emptyText={q ? `No trips match "${search.trim()}".` : "Nothing here."}
+              />
+            </>
+          ) : (
+            <StageBoard
+              trips={board.filter((t) => t.status !== "closed").sort(SORTS[0][2])}
+              selected={selected}
+              onSelect={open}
+              onPeek={peek}
+              ctx={ctx}
+            />
+          )}
         </div>
-        {/* On narrow screens this becomes a full-screen view over the list
-            (see .board-detail in globals.css), so tapping a trip shows it
-            straight away instead of below every other trip. */}
+        {/* Beside the table on a wide screen; over the stage columns, and
+            full screen on a phone (see .board-detail in globals.css). */}
+        {view === "stage" && detailOpen ? <div className="board-scrim" aria-hidden="true" onClick={closeDetail} /> : null}
         <div className={"panel board-detail" + (detailOpen ? " open" : "")}>
           <div className="panel-head">
-            <h2>{showNewTrip ? "New trip" : "Trip detail"}</h2>
+            <h2>{showNewTrip ? "New trip" : "Trip"}</h2>
             <button type="button" className="act board-back" onClick={closeDetail}>← Trips</button>
+            {view === "stage" && detailOpen ? (
+              <button type="button" className="act board-close" onClick={closeDetail} aria-label="Close">×</button>
+            ) : null}
           </div>
           {showNewTrip ? (
             <NewTripForm
@@ -263,7 +267,7 @@ export default function BoardPage() {
               onAdded={load}
             />
           ) : selectedTrip ? (
-            <TripDetail key={selectedTrip.trip_id} trip={selectedTrip} data={data} onChanged={load} canWrite={canWrite} />
+            <TripDetail key={selectedTrip.trip_id} trip={selectedTrip} data={data} ctx={ctx} onChanged={load} canWrite={canWrite} />
           ) : (
             <div className="empty">Select a trip, or start a new one.</div>
           )}
@@ -273,14 +277,25 @@ export default function BoardPage() {
   );
 }
 
+// What each step says once it's done.
+const DONE_TEXT: Record<string, string> = {
+  loading: "Loading started",
+  in_transit: "Departed",
+  delivered: "Marked delivered",
+  invoiced: "Marked invoiced",
+  closed: "Trip closed",
+};
+
 function TripDetail({
   trip,
   data,
+  ctx,
   onChanged,
   canWrite,
 }: {
   trip: BoardTrip;
   data: BootstrapPayload;
+  ctx: RowContext;
   onChanged: () => Promise<void>;
   canWrite: boolean;
 }) {
@@ -288,22 +303,18 @@ function TripDetail({
   const [note, setNote] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [editingTimes, setEditingTimes] = useState(false);
-  // Bumped after a time correction, which changes the history without
-  // moving the trip on.
-  const [historyVersion, setHistoryVersion] = useState(0);
+  const [tab, setTab] = useState<"details" | "history">("details");
   // The trailer going when the trip starts loading: the truck's current
   // one until someone types over it.
   const truckTrailer = data.trucks.find((t) => t.id === trip.truck_id)?.trailer_reg ?? "";
   const [trailerTyped, setTrailerTyped] = useState<string | null>(null);
   const trailer = trailerTyped ?? truckTrailer;
   const canOverride = CAN_OVERRIDE_RECORDS.includes(data.role);
-  const nexts = NEXT[trip.status] || [];
-  const canBorder = ["in_transit", "at_border"].includes(trip.status);
   const borders = trip.borders || [];
   const canBill =
     (!trip.pod_in_hand && trip.status === "delivered") ||
     ["pod_received", "in_transit", "at_border", "loading"].includes(trip.status);
-  const history = useTripHistory(trip, historyVersion);
+  const history = useTripHistory(trip);
   const route = data.routes.find((r) => r.id === trip.route_id);
   const stops = typeof history === "object"
     ? routeProgress(trip, route, history.events, history.fetchedAt)
@@ -312,63 +323,203 @@ function TripDetail({
   const bordersAhead = typeof history === "object"
     ? stops.filter((s) => s.kind === "border" && s.state !== "done").map((s) => s.location!)
     : borders;
+  const billing = billingState(trip, ctx.work);
+  const papers = papersDue(trip, ctx.pending);
+  const timing = timingLabel(trip);
+  const step = nextStep(trip, ctx.work);
+  const w = useWhen();
+  const needsPod = trip.status === "delivered" && !trip.pod_in_hand;
+  const pod = usePodDocument(trip.trip_id, canWrite && needsPod);
+  const [podFile, setPodFile] = useState<File | null>(null);
+  // Steps whose time is kept: these offer "When?".
+  const timed = canWrite && (["allocated", "loading", "in_transit", "at_border"].includes(trip.status) || needsPod);
+  const blocked = busy || (timed && w.invalid);
+  const held = podHeldUsd(data, trip.trip_id);
+  const day = dayIn(ctx.timeZone);
+  const date = (d: string | null) => (d ? dayLabel(d.length === 10 ? d : day(d)) : "—");
 
-  async function advance(status: TripStatus, extra?: { truckId: string; driverId: string } | { trailerReg: string }) {
+  // Logs a step; a warning back means it's logged, at the time it was
+  // entered, but the earlier time couldn't be set.
+  async function post(url: string, body: Record<string, unknown>, done: string, when: When) {
     setNote(null);
     await run(async () => {
-      const res = await fetch(`/api/trips/${trip.trip_id}/advance`, {
+      const res = await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status, ...extra }),
+        body: JSON.stringify({ ...body, ...(when ?? {}) }),
       });
+      const out = await res.json().catch(() => ({}));
       if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        setNote("Couldn't update: " + (body.error || res.statusText));
+        setNote("Couldn't update: " + (out.error || res.statusText));
         return;
       }
-      toast.success(`Status updated to ${lab(status)}`);
+      if (out.warning) toast.warning(out.warning);
+      else toast.success(done);
+      w.reset();
       await onChanged();
     });
   }
 
-  async function borderEvent(kind: "arrival" | "cleared", location: string) {
+  const advance = (status: TripStatus, extra?: { truckId: string; driverId: string } | { trailerReg: string }) =>
+    post(`/api/trips/${trip.trip_id}/advance`, { status, ...extra }, DONE_TEXT[status] ?? "Updated", ["loading", "in_transit", "delivered"].includes(status) ? w.when : null);
+
+  const borderEvent = (kind: "arrival" | "cleared", location: string) =>
+    post("/api/border-events", { tripId: trip.trip_id, kind, location }, kind === "arrival" ? `Arrived ${placeName(location)}` : `Cleared ${placeName(location)}`, w.when);
+
+  async function savePod() {
     setNote(null);
     await run(async () => {
-      const res = await fetch("/api/border-events", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ tripId: trip.trip_id, kind, location }),
-      });
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        setNote("Couldn't log it: " + (body.error || res.statusText));
-        return;
+      try {
+        const { warning } = await addPod(trip.trip_id, pod.doc?.storage_path ? null : podFile, pod.doc?.id ?? null, w.when);
+        if (warning) toast.warning(warning);
+        else toast.success("POD received. The delivery invoice can be raised.");
+        setPodFile(null);
+        w.reset();
+        await onChanged();
+      } catch (err) {
+        setNote(err instanceof Error ? err.message : String(err));
+        pod.reload();
       }
-      const place = location.split("/")[0];
-      toast.success(kind === "arrival" ? `Arrived ${place}` : `Cleared ${place}`);
-      await onChanged();
     });
   }
+
+  const nextBlock = !canWrite ? (
+    trip.status === "closed" ? null : (
+      <div className="d-sec next-block">
+        <h3>Next step</h3>
+        <div className="next-read">{step.label}{step.hint ? <span className="d-hint"> · {step.hint}</span> : null}</div>
+      </div>
+    )
+  ) : trip.status === "draft" ? (
+    <AllocateTrip
+      key={trip.trip_id}
+      trip={trip}
+      data={data}
+      busy={busy}
+      onAllocate={(truckId, driverId) => advance("allocated", { truckId, driverId })}
+    />
+  ) : trip.status === "closed" ? (
+    canOverride ? (
+      <div className="d-sec">
+        <h3>Reopen</h3>
+        <div className="d-hint">Only if something needs correcting, e.g. a missed expense. Close it again once fixed.</div>
+        <div className="acts">
+          <button type="button" className="act" disabled={busy} onClick={() => advance("invoiced")}>Reopen trip</button>
+        </div>
+      </div>
+    ) : null
+  ) : (
+    <div className="d-sec next-block">
+      <h3>Next step</h3>
+      {trip.status === "allocated" ? (
+        <>
+          <div className="field">
+            <label htmlFor="ldTrailer">Trailer going</label>
+            <input id="ldTrailer" type="text" maxLength={40} placeholder="Trailer plate" value={trailer} onChange={(e) => setTrailerTyped(e.target.value)} />
+            <div className="hint">
+              {truckTrailer
+                ? `${trip.fleet_no}'s current trailer. If a different one is going, enter it: it's saved on this trip and becomes ${trip.fleet_no}'s current trailer.`
+                : `No trailer on file for ${trip.fleet_no ?? "this truck"}. Enter the one that's going, or leave it empty if there's none.`}
+            </div>
+          </div>
+          <button type="button" className="next-main" disabled={blocked} onClick={() => advance("loading", { trailerReg: trailer })}>Start loading</button>
+        </>
+      ) : trip.status === "loading" ? (
+        <button type="button" className="next-main" disabled={blocked} onClick={() => advance("in_transit")}>Depart</button>
+      ) : trip.status === "in_transit" ? (
+        <div className="next-acts">
+          {bordersAhead.map((b, i) => (
+            <button key={b} type="button" className={i === 0 ? "next-main" : "act"} disabled={blocked} onClick={() => borderEvent("arrival", b)}>
+              Arrived {placeName(b)}
+            </button>
+          ))}
+          <button type="button" className={bordersAhead.length ? "act" : "next-main"} disabled={blocked} onClick={() => advance("delivered")}>
+            Mark delivered
+          </button>
+          {!bordersAhead.length && borders.length ? <div className="d-hint">All borders cleared. Next stop: {route?.destination || "destination"}.</div> : null}
+        </div>
+      ) : trip.status === "at_border" ? (
+        (() => {
+          const loc = trip.last_border || borders[0] || "";
+          return <button type="button" className="next-main" disabled={blocked} onClick={() => borderEvent("cleared", loc)}>Cleared {placeName(loc)}</button>;
+        })()
+      ) : needsPod ? (
+        <div className="pod-step">
+          <div className="d-hint">
+            Waiting on the signed POD.{" "}
+            {held > 0 ? <>{m2(held)} can&apos;t be invoiced until it&apos;s in.</> : <>No payment is waiting on it.</>}
+          </div>
+          {pod.loading ? (
+            <div className="d-hint">Checking the trip&apos;s documents…</div>
+          ) : pod.doc?.storage_path ? (
+            <>
+              <div className="d-hint">The POD file is on the trip. Mark it received once you have the signed copy.</div>
+              <button type="button" className="next-main" disabled={blocked} onClick={savePod}>Mark POD received</button>
+            </>
+          ) : (
+            <>
+              <div className="field">
+                <label htmlFor="podFile">Signed POD (photo or PDF)</label>
+                <input id="podFile" type="file" accept="image/*,application/pdf" onChange={(e) => setPodFile(e.target.files?.[0] ?? null)} disabled={busy} />
+              </div>
+              <button type="button" className="next-main" disabled={blocked || !podFile} onClick={savePod}>Add POD and mark received</button>
+            </>
+          )}
+        </div>
+      ) : trip.status === "delivered" || trip.status === "pod_received" ? (
+        billing.kind === "raise" ? (
+          <>
+            <Link className="next-main" href={billing.href}>Raise invoice</Link>
+            <div className="d-hint">Ready to invoice{billing.due ? `: ${billing.due}` : ""}. Opens Billing with this trip.</div>
+          </>
+        ) : billing.kind === "period" ? (
+          <>
+            <Link className="next-main" href={billing.href}>Raise the {billing.label}</Link>
+            <div className="d-hint">{trip.customer} is billed by period; this trip goes on that invoice.</div>
+          </>
+        ) : billing.kind === "period-later" ? (
+          <div className="d-hint">
+            {trip.customer} is billed by period. This trip goes on their next invoice once the period ends. <Link href="/billing">Billing</Link>
+          </div>
+        ) : (
+          <>
+            <div className="d-hint">Nothing is left to invoice on this trip.</div>
+            <div className="acts">
+              <button type="button" className="act" disabled={busy} onClick={() => advance("invoiced")}>Mark invoiced</button>
+            </div>
+          </>
+        )
+      ) : trip.status === "invoiced" ? (
+        <>
+          <button type="button" className="next-main" disabled={busy} onClick={() => advance("closed")}>Close trip</button>
+          <div className="d-hint">Its invoices are raised. Payments are followed up in Billing.</div>
+        </>
+      ) : null}
+      {timed ? <WhenPicker w={w} id={`when-${trip.trip_id}`} disabled={busy} /> : null}
+      {/* An invoice that's due before delivery (on loading, say). */}
+      {billing.kind === "raise" && ["loading", "in_transit", "at_border"].includes(trip.status) ? (
+        <div className="next-bill">
+          Ready to invoice{billing.due ? `: ${billing.due}` : ""}. <Link href={billing.href}>Raise in Billing</Link>
+        </div>
+      ) : null}
+    </div>
+  );
 
   return (
-    <>
+    <div className="trip-panel">
       <div className="d-head trip-card">
         <div className="tc-top">
           <span className="r-no">{trip.trip_no}</span>
-          <span className={"pill " + (PILL[trip.status] || "grey")}>{lab(trip.status)}</span>
-          {trip.days_running ? (
-            <span className={"pill " + (trip.over_target ? "bad" : "grey")}>day {trip.days_running}{trip.target_days ? ` of ${trip.target_days}` : ""}</span>
-          ) : null}
+          <span className={"pill " + (PILL[trip.status] || "grey")}>{statusLabel(trip.status)}</span>
+          {timing ? <span className={"pill " + (timing.late ? "bad" : "grey")}>{timing.text}</span> : null}
         </div>
         <div className="tc-title">{trip.customer}</div>
         <div className="r-sub">
-          {trip.route}
+          {trip.origin} → {trip.destination}
           {trip.fleet_no ? " · " + trip.fleet_no : ""}
           {trip.driver ? " · " + trip.driver : ""}
         </div>
-        <MoneyStrip trip={trip} />
       </div>
-      {editing ? null : <RouteLine trip={trip} stops={stops} />}
       {editing ? (
         <TripEditForm
           trip={trip}
@@ -383,128 +534,77 @@ function TripDetail({
           onSaved={async () => {
             // Close on the corrected trip, not the old one.
             await onChanged();
-            setHistoryVersion((v) => v + 1);
+            refreshHistory(trip);
             setEditingTimes(false);
           }}
           onCancel={() => setEditingTimes(false)}
         />
       ) : (
         <>
-      <div className="d-sec">
-        <h3>Go to</h3>
-        <div className="acts">
-          <Link className="act" href={`/docket?trip=${trip.trip_id}`}>Costs &amp; documents</Link>
-          {canBill ? <Link className="act" href={`/billing?trip=${trip.trip_id}`}>Billing</Link> : null}
-          {canOverride ? <button className="act" type="button" onClick={() => setEditing(true)}>Edit trip</button> : null}
-        </div>
-      </div>
-      {trip.status === "draft" && canWrite ? (
-        <AllocateTrip
-          key={trip.trip_id}
-          trip={trip}
-          data={data}
-          busy={busy}
-          onAllocate={(truckId, driverId) => advance("allocated", { truckId, driverId })}
-        />
-      ) : nexts.length && canWrite ? (
-        <div className="d-sec">
-          <h3>Next step</h3>
-          {trip.status === "allocated" ? (
-            <div className="field">
-              <label htmlFor="ldTrailer">Trailer going</label>
-              <input id="ldTrailer" type="text" maxLength={40} placeholder="Trailer plate" value={trailer} onChange={(e) => setTrailerTyped(e.target.value)} />
-              <div className="hint">
-                {truckTrailer
-                  ? `${trip.fleet_no}'s current trailer. If a different one is going, enter it: it's saved on this trip and becomes ${trip.fleet_no}'s current trailer.`
-                  : `No trailer on file for ${trip.fleet_no ?? "this truck"}. Enter the one that's going, or leave it empty if there's none.`}
-              </div>
-            </div>
-          ) : null}
-          <div className="acts">
-            {nexts.map(([status, label]) => (
-              <button
-                key={status}
-                className={"act" + (status === "delivered" ? " go" : "")}
-                disabled={busy}
-                onClick={() => advance(status, status === "loading" ? { trailerReg: trailer } : undefined)}
-              >
-                {label}
+          {nextBlock}
+          <RouteLine trip={trip} stops={stops} />
+          <div className="d-sec trip-money"><MoneyStrip trip={trip} /></div>
+          <div className="trip-tabs" role="tablist" aria-label="Trip">
+            {(["details", "history"] as const).map((k) => (
+              <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? "on" : undefined} onClick={() => setTab(k)}>
+                {k === "details" ? "Details" : "History"}
               </button>
             ))}
           </div>
-        </div>
-      ) : null}
-      {trip.status === "closed" && canOverride ? (
-        <div className="d-sec">
-          <h3>Reopen</h3>
-          <div className="d-hint">Only if something needs correcting, e.g. a missed expense. Close it again once fixed.</div>
-          <div className="acts">
-            <button className="act" disabled={busy} onClick={() => advance("invoiced")}>Reopen trip</button>
+          {tab === "details" ? (
+            <div role="tabpanel" aria-label="Details">
+              <div className="d-sec">
+                <h3>Assignment</h3>
+                <div className="d-kv"><span>Truck</span><span>{trip.fleet_no || "—"}{trip.horse_reg ? " · " + trip.horse_reg : ""}</span></div>
+                <div className="d-kv">
+                  <span>Trailer</span>
+                  <span>{trip.trailer_reg || (trip.actual_load_date ? "Not recorded" : "Recorded when loading starts")}</span>
+                </div>
+                <div className="d-kv"><span>Driver</span><span>{trip.driver || "—"}</span></div>
+                <div className="d-kv"><span>Cargo</span><span>{trip.commodity || "—"}{trip.tonnage ? " · " + trip.tonnage + " t" : ""}{trip.volume_cbm ? " · " + trip.volume_cbm + " m³" : ""}</span></div>
+                <div className="d-kv"><span>Container</span><span>{trip.container_no || "—"}{trip.seal_no ? ` · seal ${trip.seal_no}` : ""}</span></div>
+                <div className="d-kv"><span>Agent</span><span>{trip.agent_name || "—"}</span></div>
+                {papers.length ? (
+                  <div className="d-kv"><span>Papers to come</span><span className="warn-text">{papers.map((p) => DOC_NAME[p] ?? p.replace(/_/g, " ")).join(", ")}</span></div>
+                ) : null}
+              </div>
+              <div className="d-sec">
+                <h3>Timing</h3>
+                <div className="d-kv"><span>Planned load</span><span>{date(trip.planned_load_date)}</span></div>
+                <div className="d-kv"><span>Loaded</span><span>{date(trip.actual_load_date)}</span></div>
+                <div className="d-kv"><span>Expected delivery</span><span>{date(trip.planned_eta)}</span></div>
+                <div className="d-kv"><span>Delivered</span><span>{date(trip.actual_delivery_at)}</span></div>
+                <div className="d-kv"><span>POD received</span><span>{date(trip.pod_received_at)}</span></div>
+                <div className="d-kv"><span>Days running</span><span>{trip.days_running != null ? `${trip.days_running}${trip.target_days ? ` (usual ${trip.target_days})` : ""}` : "—"}</span></div>
+              </div>
+            </div>
+          ) : (
+            <div role="tabpanel" aria-label="History">
+              <TripHistory history={history} onEditTimes={canWrite ? () => setEditingTimes(true) : null} />
+            </div>
+          )}
+          <div className="d-sec">
+            <h3>Go to</h3>
+            <div className="acts">
+              <Link className="act" href={`/docket?trip=${trip.trip_id}`}>Costs &amp; documents</Link>
+              {canBill ? <Link className="act" href={`/billing?trip=${trip.trip_id}`}>Billing</Link> : null}
+              {canOverride ? <button className="act" type="button" onClick={() => setEditing(true)}>Edit trip</button> : null}
+            </div>
           </div>
-        </div>
-      ) : null}
-      {canBorder && canWrite ? (
-        <div className="d-sec">
-          <h3>Border</h3>
-          <div className="acts">
-            {trip.status === "in_transit"
-              ? bordersAhead.length
-                ? bordersAhead.map((b) => (
-                    <button key={b} className="act" disabled={busy} onClick={() => borderEvent("arrival", b)}>
-                      Arrived {b.split("/")[0]}
-                    </button>
-                  ))
-                : <div className="d-hint">All borders cleared. Next stop: {route?.destination || "destination"}.</div>
-              : (() => {
-                  const loc = trip.last_border || borders[0] || "";
-                  return (
-                    <button className="act go" disabled={busy} onClick={() => borderEvent("cleared", loc)}>
-                      Cleared {(loc || "border").split("/")[0]}
-                    </button>
-                  );
-                })()}
-          </div>
-        </div>
-      ) : null}
-      {trip.status === "delivered" && !trip.pod_in_hand ? (
-        <div className="d-sec">
-          <h3>Blocked on</h3>
-          <div className="d-hint">
-            POD not received.{" "}
-            {podHeldUsd(data, trip.trip_id) > 0
-              ? <>{m2(podHeldUsd(data, trip.trip_id))} can&apos;t be invoiced until it&apos;s in hand.</>
-              : <>No payment milestone is waiting on it.</>}
-          </div>
-        </div>
-      ) : null}
-      <div className="d-sec">
-        <h3>Assignment</h3>
-        <div className="d-kv"><span>Truck</span><span>{trip.fleet_no || "—"}{trip.horse_reg ? " · " + trip.horse_reg : ""}</span></div>
-        <div className="d-kv">
-          <span>Trailer</span>
-          <span>{trip.trailer_reg || (trip.actual_load_date ? "Not recorded" : "Recorded when loading starts")}</span>
-        </div>
-        <div className="d-kv"><span>Driver</span><span>{trip.driver || "—"}</span></div>
-        <div className="d-kv"><span>Cargo</span><span>{trip.commodity || "—"}{trip.tonnage ? " · " + trip.tonnage + " t" : ""}{trip.volume_cbm ? " · " + trip.volume_cbm + " m³" : ""}</span></div>
-        <div className="d-kv"><span>Container</span><span>{trip.container_no || "—"}</span></div>
-        <div className="d-kv"><span>Agent</span><span>{trip.agent_name || "—"}</span></div>
-      </div>
-      <div className="d-sec">
-        <h3>Timing</h3>
-        <div className="d-kv"><span>Planned load</span><span>{trip.planned_load_date || "—"}</span></div>
-        <div className="d-kv"><span>Loaded</span><span>{trip.actual_load_date || "—"}</span></div>
-        <div className="d-kv"><span>Planned ETA</span><span>{trip.planned_eta || "—"}</span></div>
-        <div className="d-kv"><span>Delivered</span><span>{trip.actual_delivery_at ? new Date(trip.actual_delivery_at).toLocaleDateString("en-CA") : "—"}</span></div>
-        <div className="d-kv"><span>Days running</span><span>{trip.days_running != null ? trip.days_running + " of " + (trip.target_days ?? "?") : "—"}</span></div>
-        <div className="d-kv"><span>Last border</span><span>{trip.last_border || "—"}</span></div>
-      </div>
-      <TripHistory history={history} onEditTimes={canWrite ? () => setEditingTimes(true) : null} />
         </>
       )}
       {note ? <div className="panel-body" style={{ paddingTop: 0 }}><div className="note bad">{note}</div></div> : null}
-    </>
+    </div>
   );
 }
+
+const DOC_NAME: Record<string, string> = {
+  consignment_note: "Consignment note",
+  packing_list: "Packing list",
+  t1_transit: "T1 transit",
+  cmr: "CMR",
+  customs_entry: "Customs entry",
+};
 
 // fetchedAt stands in for "now" when working out how long a truck has
 // been waiting at a border.
@@ -512,24 +612,74 @@ function TripDetail({
 // copy is on its way.
 type History = { createdAt: string | null; events: TripEvent[]; fetchedAt: number; refreshing?: boolean } | "loading" | "error";
 
-// The trip's history, refetched whenever the trip moves on (a status
-// change or a border event), and ignored if another trip was opened
-// before it arrived.
-function useTripHistory(trip: BoardTrip, version: number): History {
-  const [state, setState] = useState<{ key: string; history: History } | null>(null);
-  const key = [trip.trip_id, trip.status, trip.last_border_at, trip.pod_received_at, version].join("|");
+// Trips' histories, kept while the Board is open: a trip opened again
+// shows straight away, and hovering a row fetches it ahead. An entry is
+// for the trip as it stood (its key); once the trip moves on (a status
+// change, a border logged) it's fetched again.
+type HistoryEntry = { key: string; fetchedAt: number; createdAt: string | null; events: TripEvent[] } | { key: string; fetchedAt: number; error: true };
+const historyCache = new Map<string, HistoryEntry>();
+const historyFlights = new Map<string, Promise<void>>();
+const historyListeners = new Set<() => void>();
+const subscribeHistory = (l: () => void) => {
+  historyListeners.add(l);
+  return () => { historyListeners.delete(l); };
+};
+const historyKey = (t: BoardTrip) => [t.status, t.last_border_at, t.pod_received_at, t.actual_delivery_at, t.actual_load_date].join("|");
+const FRESH_MS = 60_000;
+
+function loadHistory(trip: BoardTrip): Promise<void> {
+  const key = historyKey(trip);
+  const flight = `${trip.trip_id}|${key}`;
+  const running = historyFlights.get(flight);
+  if (running) return running;
+  const p = fetch(`/api/trips/${trip.trip_id}/events`)
+    .then((res) => (res.ok ? res.json() : Promise.reject(res.status)))
+    .then((body) => {
+      historyCache.set(trip.trip_id, { key, fetchedAt: Date.now(), createdAt: body.createdAt, events: body.events });
+    })
+    .catch(() => {
+      const had = historyCache.get(trip.trip_id);
+      // A failed refetch keeps what was there.
+      if (!had || "error" in had) historyCache.set(trip.trip_id, { key, fetchedAt: Date.now(), error: true });
+    })
+    .finally(() => {
+      historyFlights.delete(flight);
+      historyListeners.forEach((l) => l());
+    });
+  historyFlights.set(flight, p);
+  return p;
+}
+
+// Fetches ahead, unless a fresh copy is already here.
+function peekHistory(trip: BoardTrip) {
+  const had = historyCache.get(trip.trip_id);
+  if (had && had.key === historyKey(trip) && Date.now() - had.fetchedAt < FRESH_MS) return;
+  void loadHistory(trip);
+}
+
+// After a time correction: the same trip, a different history.
+function refreshHistory(trip: BoardTrip) {
+  const had = historyCache.get(trip.trip_id);
+  if (had) {
+    historyCache.set(trip.trip_id, { ...had, key: "" });
+    historyListeners.forEach((l) => l());
+  }
+  void loadHistory(trip);
+}
+
+function useTripHistory(trip: BoardTrip): History {
+  const entry = useSyncExternalStore(subscribeHistory, () => historyCache.get(trip.trip_id), () => undefined);
+  const key = historyKey(trip);
   useEffect(() => {
-    let current = true;
-    fetch(`/api/trips/${trip.trip_id}/events`)
-      .then((res) => (res.ok ? res.json() : Promise.reject(res.status)))
-      .then((body) => { if (current) setState({ key, history: { ...body, fetchedAt: Date.now() } }); })
-      .catch(() => { if (current) setState({ key, history: "error" }); });
-    return () => { current = false; };
-  }, [key, trip.trip_id]);
-  // While a refetch for the same trip is in flight, keep showing what it
-  // had rather than flashing "Loading…".
-  if (!state || !state.key.startsWith(trip.trip_id + "|")) return "loading";
-  return state.key !== key && typeof state.history === "object" ? { ...state.history, refreshing: true } : state.history;
+    peekHistory(trip);
+    // trip is read for its id and key, both deps already
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [trip.trip_id, key]);
+  if (!entry) return "loading";
+  if ("error" in entry) return entry.key === key ? "error" : "loading";
+  // A copy from before the trip moved on stays up, marked, while the new
+  // one comes.
+  return { createdAt: entry.createdAt, events: entry.events, fetchedAt: entry.fetchedAt, refreshing: entry.key !== key || undefined };
 }
 
 // Origin -> each border -> destination, with how far the truck has got

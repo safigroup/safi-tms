@@ -610,6 +610,8 @@ export type BootstrapPayload = {
   paymentMilestones: ScheduleRow[];
   // Extra charges not invoiced yet (waiting for the customer's OK, or agreed).
   charges: TripCharge[];
+  // Papers not in yet (trip_documents still pending), by trip.
+  pendingDocs: { trip_id: string; doc_type: string }[];
   ar: ArInvoice[];
   fx: FxRate[];
   customers: Customer[];

@@ -1,6 +1,7 @@
 "use client";
 
 import { m0, waitLabel } from "@/lib/format";
+import { ago } from "./notes";
 import { nextStep, papersDue, timingLabel, whereNow, type NextStep } from "@/lib/trips/nextStep";
 import { STATUS_PILL } from "@/lib/trips/status";
 import type { BillingWork } from "@/lib/billing/work";
@@ -14,21 +15,37 @@ export type RowContext = {
   pending: Map<string, string[]>;
   timeZone: string;
   now: number;
+  // What's still owed on each trip's invoices, by trip number ("USD 2,385").
+  unpaid: Map<string, string>;
 };
+
+// The latest note on a trip still on the go, cut to a line.
+function LatestNote({ trip, now }: { trip: BoardTrip; now: number }) {
+  if (!trip.latest_note || !trip.latest_note_at || ["invoiced", "closed"].includes(trip.status)) return null;
+  const text = trip.latest_note.length > 70 ? trip.latest_note.slice(0, 68).trimEnd() + "…" : trip.latest_note;
+  return <div className="bt-note" title={trip.latest_note}>“{text}” · {ago(trip.latest_note_at, now)}</div>;
+}
 
 export const statusLabel = (s: string) => {
   const t = s.replace(/_/g, " ");
   return t === "pod received" ? "POD received" : t === "draft" ? "planned" : t;
 };
 
-function NextCell({ step }: { step: NextStep }) {
+function NextCell({ step, unpaid }: { step: NextStep; unpaid?: string }) {
   return (
     <div className={"bt-next " + step.tone}>
       <span>{step.label}</span>
-      {step.hint ? <span className="bt-sub">{step.hint}</span> : null}
+      {unpaid ? <span className="bt-sub warn">{unpaid} unpaid, still followed up in Billing</span> : step.hint ? <span className="bt-sub">{step.hint}</span> : null}
     </div>
   );
 }
+
+// Ticking trips to close together (Ready to close).
+export type TripPicks = {
+  picked: Set<string>;
+  onToggle: (id: string) => void;
+  onAll: (ids: string[]) => void;
+};
 
 function Where({ trip, ctx }: { trip: BoardTrip; ctx: RowContext }) {
   const papers = papersDue(trip, ctx.pending);
@@ -42,6 +59,7 @@ function Where({ trip, ctx }: { trip: BoardTrip; ctx: RowContext }) {
       {papers.length ? (
         <div className="bt-sub warn">{papers.length} paper{papers.length === 1 ? "" : "s"} to come</div>
       ) : null}
+      <LatestNote trip={trip} now={ctx.now} />
     </>
   );
 }
@@ -66,6 +84,7 @@ export function TripTable({
   onPeek,
   ctx,
   emptyText,
+  pick,
 }: {
   rows: BoardTrip[];
   selected: string | null;
@@ -73,12 +92,24 @@ export function TripTable({
   onPeek: (id: string) => void;
   ctx: RowContext;
   emptyText: string;
+  pick?: TripPicks;
 }) {
+  const allPicked = !!pick && rows.length > 0 && rows.every((t) => pick.picked.has(t.trip_id));
   return (
     <div className="bt-wrap">
       <table className="bt-table">
         <thead>
           <tr>
+            {pick ? (
+              <th scope="col" className="bt-pick">
+                <input
+                  type="checkbox"
+                  aria-label={allPicked ? "Untick all" : "Tick all"}
+                  checked={allPicked}
+                  onChange={() => pick.onAll(allPicked ? [] : rows.map((t) => t.trip_id))}
+                />
+              </th>
+            ) : null}
             <th scope="col" className="bt-c-trip">Trip</th>
             <th scope="col" className="bt-truck">Truck &amp; driver</th>
             <th scope="col">Where</th>
@@ -97,6 +128,16 @@ export function TripTable({
                 onClick={() => onSelect(t.trip_id)}
                 onMouseEnter={() => onPeek(t.trip_id)}
               >
+                {pick ? (
+                  <td className="bt-pick" onClick={(e) => e.stopPropagation()}>
+                    <input
+                      type="checkbox"
+                      aria-label={`Tick ${t.trip_no}`}
+                      checked={pick.picked.has(t.trip_id)}
+                      onChange={() => pick.onToggle(t.trip_id)}
+                    />
+                  </td>
+                ) : null}
                 <td data-label="Trip">
                   {/* The row opens the trip; the button is there for the
                       keyboard and screen readers. */}
@@ -116,12 +157,12 @@ export function TripTable({
                   {timing ? <div className={"bt-nowrap" + (timing.late ? " bt-late" : "")}>{timing.text}</div> : <div className="bt-sub">—</div>}
                   {timing && t.planned_eta ? <div className="bt-sub bt-nowrap">ETA {etaLabel(t.planned_eta)}</div> : null}
                 </td>
-                <td data-label="Next"><NextCell step={nextStep(t, ctx.work)} /></td>
+                <td data-label="Next"><NextCell step={nextStep(t, ctx.work)} unpaid={t.status === "invoiced" ? ctx.unpaid.get(t.trip_no) : undefined} /></td>
                 <td data-label="Margin" className="bt-r"><Margin trip={t} /></td>
               </tr>
             );
           }) : (
-            <tr className="bt-empty"><td colSpan={6}>{emptyText}</td></tr>
+            <tr className="bt-empty"><td colSpan={pick ? 7 : 6}>{emptyText}</td></tr>
           )}
         </tbody>
       </table>
@@ -195,6 +236,7 @@ export function StageBoard({
                         {t.status === "at_border" || t.status === "in_transit" ? (
                           <span className="bt-sub">{whereNow(t, ctx.timeZone)}{waiting ? ` · ${waiting}` : ""}</span>
                         ) : null}
+                        <LatestNote trip={t} now={ctx.now} />
                         <span className={"sb-next " + step.tone}>Next: {step.label}</span>
                       </button>
                     </li>

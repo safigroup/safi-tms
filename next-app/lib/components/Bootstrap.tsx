@@ -48,10 +48,12 @@ export function BootstrapProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
   const [state, setState] = useState<State>({ data: null, loadedAt: null, error: null, loading: false });
   const inflight = useRef<Promise<BootstrapPayload | null> | null>(null);
+  // A refresh asked for while one is on its way: that request may have left
+  // before the save that asked, so another follows it (one, however many ask).
+  const queued = useRef<Promise<BootstrapPayload | null> | null>(null);
   const loadedAt = useRef<number | null>(null);
 
-  const refresh = useCallback(() => {
-    if (inflight.current) return inflight.current;
+  const fetchOnce = useCallback((): Promise<BootstrapPayload | null> => {
     setState((s) => ({ ...s, loading: true }));
     const request = (async (): Promise<BootstrapPayload | null> => {
       try {
@@ -79,6 +81,19 @@ export function BootstrapProvider({ children }: { children: ReactNode }) {
     inflight.current = request;
     return request;
   }, [router]);
+
+  const refresh = useCallback((): Promise<BootstrapPayload | null> => {
+    if (inflight.current) {
+      if (!queued.current) {
+        queued.current = inflight.current.then(() => {
+          queued.current = null;
+          return fetchOnce();
+        });
+      }
+      return queued.current;
+    }
+    return fetchOnce();
+  }, [fetchOnce]);
 
   const revalidate = useCallback((maxAge: number) => {
     if (inflight.current) return;

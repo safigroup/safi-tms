@@ -97,6 +97,9 @@ export type BoardTrip = {
   extras_usd: number;
   // The customer's own reference for the job (their PO, booking or BL).
   customer_ref: string | null;
+  // The trip's latest note (Board → Notes), and when it was written.
+  latest_note: string | null;
+  latest_note_at: string | null;
 };
 
 // One row of a trip's history: a status change (logged by the database

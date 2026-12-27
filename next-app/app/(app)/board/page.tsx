@@ -9,9 +9,10 @@ import { dayIn, m0, m2, waitLabel } from "@/lib/format";
 import { dayLabel } from "@/lib/reports/periods";
 import { billingWork } from "@/lib/billing/work";
 import { billingState, nextStep, papersDue, pendingByTrip, timingLabel } from "@/lib/trips/nextStep";
-import { StageBoard, TripTable, statusLabel, type RowContext } from "./views";
+import { StageBoard, TripTable, statusLabel, type RowContext, type TripPicks } from "./views";
 import { addPod, usePodDocument, useWhen, WhenPicker, type When } from "./next-step";
 import { NewTripDialog } from "./new-trip";
+import { TripNotes, ago } from "./notes";
 import { commitments, onTrips, usualDriver } from "@/lib/trips/fleet";
 import { useBusyGroup } from "@/lib/useBusyGroup";
 import { PageLoading } from "@/lib/components/Loading";
@@ -72,6 +73,21 @@ function podHeldUsd(data: BootstrapPayload, tripId: string) {
   return (b?.milestones_due ?? []).filter((m) => m.blocked_reason === "awaiting_pod").reduce((s, m) => s + m.amount_usd, 0);
 }
 
+// What's still owed on each trip's invoices, by trip number, in each
+// invoice's currency: "USD 2,385.00".
+function unpaidByTrip(data: BootstrapPayload) {
+  const by = new Map<string, Map<string, number>>();
+  for (const i of data.ar) {
+    if (i.status === "cancelled" || !(Number(i.outstanding) > 0.005) || !i.trips) continue;
+    for (const no of i.trips.split(",").map((x) => x.trim()).filter(Boolean)) {
+      const cur = by.get(no) ?? new Map<string, number>();
+      cur.set(i.currency, (cur.get(i.currency) ?? 0) + Number(i.outstanding));
+      by.set(no, cur);
+    }
+  }
+  return new Map([...by].map(([no, cur]) => [no, [...cur].map(([c, v]) => m2(v, c)).join(" + ")]));
+}
+
 function matchesSearch(t: BoardTrip, q: string) {
   return [t.trip_no, t.customer, t.route, t.fleet_no, t.horse_reg, t.trailer_reg, t.driver, t.container_no, t.commodity, t.customer_ref]
     .some((v) => v && v.toLowerCase().includes(q));
@@ -81,6 +97,7 @@ function matchesSearch(t: BoardTrip, q: string) {
 // UI convenience only (hides actions a role can't use), the route handlers
 // are the real check.
 const CAN_MANAGE_TRIPS = ["owner", "admin", "ops"];
+const CAN_WRITE_NOTES = ["owner", "admin", "ops", "finance"];
 const CAN_OVERRIDE_RECORDS = ["owner", "admin"];
 
 type View = "table" | "stage";
@@ -109,6 +126,10 @@ export default function BoardPage() {
   const [sort, setSort] = useState("trip");
   const [selected, setSelected] = useState<string | null>(() => searchParams.get("trip"));
   const [showNewTrip, setShowNewTrip] = useState(false);
+  // Trips ticked to close together, under Ready to close.
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [confirmClose, setConfirmClose] = useState(false);
+  const [closing, setClosing] = useState(false);
   // Table or By stage, remembered in this browser (?view= wins).
   const [view, setViewState] = useState<View>(() => {
     const wanted = searchParams.get("view");
@@ -151,7 +172,35 @@ export default function BoardPage() {
   const closeDetail = () => setSelected(null);
   const canWrite = CAN_MANAGE_TRIPS.includes(data.role);
   const work = billingWork(data, timeZone);
-  const ctx: RowContext = { work, pending: pendingByTrip(data), timeZone, now: loadedAt };
+  const unpaid = unpaidByTrip(data);
+  const ctx: RowContext = { work, pending: pendingByTrip(data), timeZone, now: loadedAt, unpaid };
+  const canPick = canWrite && filter === "ready";
+  const pickedHere = rows.filter((t) => picked.has(t.trip_id));
+  const pickedUnpaid = pickedHere.filter((t) => unpaid.has(t.trip_no));
+  const pick: TripPicks | undefined = canPick
+    ? {
+        picked,
+        onToggle: (id) => { setConfirmClose(false); setPicked((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; }); },
+        onAll: (ids) => { setConfirmClose(false); setPicked(new Set(ids)); },
+      }
+    : undefined;
+  const chooseFilter = (f: string) => { setFilter(f); setPicked(new Set()); setConfirmClose(false); };
+
+  async function closePicked() {
+    setClosing(true);
+    const res = await fetch("/api/trips/close", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ tripIds: pickedHere.map((t) => t.trip_id) }),
+    });
+    const out = await res.json().catch(() => ({}));
+    setClosing(false);
+    setConfirmClose(false);
+    if (!res.ok) return toast.error("Couldn't close them: " + (out.error || res.statusText));
+    toast.success(`${out.closed ?? pickedHere.length} trip${pickedHere.length === 1 ? "" : "s"} closed`);
+    setPicked(new Set());
+    await load();
+  }
   const open = (id: string) => setSelected(id);
   const peek = (id: string) => {
     const t = all.find((x) => x.trip_id === id);
@@ -174,7 +223,7 @@ export default function BoardPage() {
           </button>
         ) : null}
         figs={[
-          { key: "rolling", k: "On the road", v: rolling.length, n: "loading, in transit or at a border", on: view === "table" && filter === "rolling", onClick: () => { setView("table"); setFilter("rolling"); } },
+          { key: "rolling", k: "On the road", v: rolling.length, n: "loading, in transit or at a border", on: view === "table" && filter === "rolling", onClick: () => { setView("table"); chooseFilter("rolling"); } },
           {
             key: "border",
             k: "At border now",
@@ -184,10 +233,10 @@ export default function BoardPage() {
               ? `Longest: ${longest.trip_no} at ${placeName(longest.last_border)}, ${waitLabel(longest.last_border_at!, loadedAt)}`
               : atBorder.length ? "waiting times not logged" : "none waiting",
             on: view === "table" && filter === "border",
-            onClick: () => { setView("table"); setFilter("border"); },
+            onClick: () => { setView("table"); chooseFilter("border"); },
           },
-          { key: "late", k: "Late", v: late.length, tone: late.length ? "bad" : undefined, n: late.length ? late.map((t) => t.trip_no).join(", ") : "all on schedule", on: view === "table" && filter === "late", onClick: () => { setView("table"); setFilter("late"); } },
-          { key: "pod", k: "Awaiting POD", v: pod.length, tone: pod.length ? "warn" : undefined, n: podHeld > 0 ? `${m0(podHeld)} held until POD` : "nothing held back", on: view === "table" && filter === "pod", onClick: () => { setView("table"); setFilter("pod"); } },
+          { key: "late", k: "Late", v: late.length, tone: late.length ? "bad" : undefined, n: late.length ? late.map((t) => t.trip_no).join(", ") : "all on schedule", on: view === "table" && filter === "late", onClick: () => { setView("table"); chooseFilter("late"); } },
+          { key: "pod", k: "Awaiting POD", v: pod.length, tone: pod.length ? "warn" : undefined, n: podHeld > 0 ? `${m0(podHeld)} held until POD` : "nothing held back", on: view === "table" && filter === "pod", onClick: () => { setView("table"); chooseFilter("pod"); } },
         ]}
         label="Board"
         tabs={VIEWS}
@@ -219,13 +268,38 @@ export default function BoardPage() {
                     type="button"
                     className={"chip" + (filter === key ? " on" : "")}
                     aria-pressed={filter === key}
-                    onClick={() => setFilter(key)}
+                    onClick={() => chooseFilter(key)}
                   >
                     {label}
                     <span className="c">{board.filter(fn).length}</span>
                   </button>
                 ))}
               </div>
+              {canPick && rows.length ? (
+                <div className="bt-bulk" role="region" aria-label="Close several trips">
+                  {confirmClose ? (
+                    <>
+                      <span className="bt-bulk-q">
+                        Close {pickedHere.length} trip{pickedHere.length === 1 ? "" : "s"}?
+                        {pickedUnpaid.length ? ` ${pickedUnpaid.length} still ha${pickedUnpaid.length === 1 ? "s" : "ve"} unpaid invoices; they stay in Billing until paid.` : ""}
+                      </span>
+                      <button type="button" className="act" onClick={() => setConfirmClose(false)} disabled={closing}>Keep open</button>
+                      <button type="button" className="act go" onClick={closePicked} disabled={closing}>{closing ? "Closing…" : `Yes, close ${pickedHere.length}`}</button>
+                    </>
+                  ) : (
+                    <>
+                      <span className="bt-sub">
+                        {pickedHere.length
+                          ? `${pickedHere.length} ticked${pickedUnpaid.length ? `, ${pickedUnpaid.length} with unpaid invoices` : ""}`
+                          : "Tick the trips to close together. Closing can be undone by an owner or admin (Reopen)."}
+                      </span>
+                      <button type="button" className="act go" disabled={!pickedHere.length} onClick={() => setConfirmClose(true)}>
+                        Close {pickedHere.length || ""} trip{pickedHere.length === 1 ? "" : "s"}
+                      </button>
+                    </>
+                  )}
+                </div>
+              ) : null}
               <TripTable
                 rows={rows}
                 selected={selected}
@@ -233,6 +307,7 @@ export default function BoardPage() {
                 onPeek={peek}
                 ctx={ctx}
                 emptyText={q ? `No trips match "${search.trim()}".` : "Nothing here."}
+                pick={pick}
               />
             </>
           ) : (
@@ -305,7 +380,11 @@ function TripDetail({
   const [note, setNote] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [editingTimes, setEditingTimes] = useState(false);
-  const [tab, setTab] = useState<"details" | "history">("details");
+  const [tab, setTab] = useState<"details" | "history" | "notes">("details");
+  // "Add note" opens the Notes tab with the cursor in the box.
+  const [noteFocus, setNoteFocus] = useState(false);
+  const canNote = CAN_WRITE_NOTES.includes(data.role);
+  const openNotes = (focus: boolean) => { setTab("notes"); setNoteFocus(focus); };
   // The trailer going when the trip starts loading: the truck's current
   // one until someone types over it.
   const truckTrailer = data.trucks.find((t) => t.id === trip.truck_id)?.trailer_reg ?? "";
@@ -547,14 +626,27 @@ function TripDetail({
           <RouteLine trip={trip} stops={stops} />
           <div className="d-sec trip-money"><MoneyStrip trip={trip} /></div>
           <div className="trip-tabs" role="tablist" aria-label="Trip">
-            {(["details", "history"] as const).map((k) => (
-              <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? "on" : undefined} onClick={() => setTab(k)}>
-                {k === "details" ? "Details" : "History"}
+            {(["details", "history", "notes"] as const).map((k) => (
+              <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? "on" : undefined} onClick={() => (k === "notes" ? openNotes(false) : setTab(k))}>
+                {k === "details" ? "Details" : k === "history" ? "History" : "Notes"}
               </button>
             ))}
+            {canNote ? <button type="button" className="trip-tabs-add" onClick={() => openNotes(true)}>+ Add note</button> : null}
           </div>
-          {tab === "details" ? (
+          {tab === "notes" ? (
+            <div role="tabpanel" aria-label="Notes">
+              <TripNotes tripId={trip.trip_id} focus={noteFocus} onChanged={onChanged} />
+            </div>
+          ) : tab === "details" ? (
             <div role="tabpanel" aria-label="Details">
+              {trip.latest_note && trip.latest_note_at ? (
+                <div className="d-sec">
+                  <button type="button" className="tn-latest" onClick={() => openNotes(false)}>
+                    <span className="tn-meta">Latest note · {ago(trip.latest_note_at, ctx.now)}</span>
+                    <span className="tn-body">{trip.latest_note}</span>
+                  </button>
+                </div>
+              ) : null}
               <div className="d-sec">
                 <h3>Assignment</h3>
                 <div className="d-kv"><span>Truck</span><span>{trip.fleet_no || "—"}{trip.horse_reg ? " · " + trip.horse_reg : ""}</span></div>

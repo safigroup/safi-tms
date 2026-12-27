@@ -11,6 +11,9 @@ export const CAN_MANAGE_BILLING: ReadonlySet<OrgRole> = new Set(["owner", "admin
 // for them: operations log them as they happen, finance as they bill.
 // Raising their invoice stays CAN_MANAGE_BILLING.
 export const CAN_RECORD_CHARGES: ReadonlySet<OrgRole> = new Set(["owner", "admin", "ops", "finance"]);
+// Trip notes on the Board: everyone but viewers writes them; a note is
+// removed by whoever wrote it, or an owner or admin.
+export const CAN_WRITE_NOTES: ReadonlySet<OrgRole> = new Set(["owner", "admin", "ops", "finance"]);
 export const CAN_EDIT_FLEET: ReadonlySet<OrgRole> = new Set(["owner", "admin", "ops"]);
 export const CAN_EDIT_COMMERCIAL: ReadonlySet<OrgRole> = new Set(["owner", "admin", "finance"]);
 export const CAN_MANAGE_TEAM: ReadonlySet<OrgRole> = new Set(["owner", "admin"]);

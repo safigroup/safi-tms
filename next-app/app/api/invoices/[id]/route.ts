@@ -19,6 +19,7 @@ type LineTrip = {
   driver: string | null;
   commodity: string | null;
   container_no: string | null;
+  customer_ref: string | null;
   actual_load_date: string | null;
   actual_delivery_at: string | null;
   revenue_usd: number;
@@ -114,7 +115,7 @@ export async function GET(
     const [board, earlier, stageLines] = await Promise.all([
       ctx.admin
         .from("trip_board")
-        .select("trip_id, trip_no, origin, destination, route, fleet_no, horse_reg, trailer_reg, driver, commodity, container_no, actual_load_date, actual_delivery_at, revenue_usd")
+        .select("trip_id, trip_no, origin, destination, route, fleet_no, horse_reg, trailer_reg, driver, commodity, container_no, customer_ref, actual_load_date, actual_delivery_at, revenue_usd")
         .eq("org_id", ctx.orgId)
         .in("trip_id", tripIds),
       ctx.admin

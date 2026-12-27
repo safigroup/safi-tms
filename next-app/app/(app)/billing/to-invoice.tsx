@@ -398,6 +398,7 @@ export function RaiseDialog({
       driver: b?.driver ?? null,
       commodity: b?.commodity ?? null,
       container_no: b?.container_no ?? null,
+      customer_ref: b?.customer_ref ?? null,
       actual_load_date: b?.actual_load_date ?? null,
       actual_delivery_at: b?.actual_delivery_at ?? null,
       revenue_usd: revenue,

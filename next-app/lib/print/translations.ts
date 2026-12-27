@@ -28,6 +28,7 @@ const STRINGS: Record<string, { en: string; fr: string }> = {
   trailer: { en: "Trailer", fr: "Remorque" },
   driver: { en: "Driver", fr: "Chauffeur" },
   container: { en: "Container", fr: "Conteneur" },
+  your_ref: { en: "Your ref.", fr: "Votre réf." },
   agent: { en: "Agent", fr: "Agent" },
   status: { en: "Status", fr: "Statut" },
   stage: { en: "Stage", fr: "Étape" },

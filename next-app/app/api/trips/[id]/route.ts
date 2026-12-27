@@ -6,7 +6,7 @@ import { diffFields, writeAuditLog, getAuditLog } from "@/lib/auditLog";
 
 const EDITABLE_FIELDS = [
   "customer_id", "route_id", "truck_id", "driver_id",
-  "commodity", "tonnage", "volume_cbm", "container_no", "seal_no", "borders", "agent_name",
+  "commodity", "tonnage", "volume_cbm", "container_no", "seal_no", "borders", "agent_name", "customer_ref",
   "revenue_amount", "planned_eta", "trailer_reg",
 ];
 // The load date and delivery time are corrected with the trip's other
@@ -79,6 +79,17 @@ export async function PATCH(
     body.trailer_reg = (body.trailer_reg ?? "").trim().replace(/\s+/g, " ").toUpperCase() || null;
     if (body.trailer_reg && body.trailer_reg.length > 40) {
       return NextResponse.json({ error: "That trailer plate is too long." }, { status: 400 });
+    }
+  }
+
+  // The customer's reference (PO, booking): text, at most 80 characters.
+  if ("customer_ref" in body) {
+    if (body.customer_ref !== null && typeof body.customer_ref !== "string") {
+      return NextResponse.json({ error: "The customer's reference must be text." }, { status: 400 });
+    }
+    body.customer_ref = (body.customer_ref ?? "").trim() || null;
+    if (body.customer_ref && body.customer_ref.length > 80) {
+      return NextResponse.json({ error: "The customer's reference can be at most 80 characters." }, { status: 400 });
     }
   }
 

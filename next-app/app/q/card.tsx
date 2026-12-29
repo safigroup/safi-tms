@@ -28,6 +28,10 @@ export async function quoteCard(card: {
   // The route's stops, for one route; or up to four "A → B · USD n" lines.
   stops?: CardStop[];
   lines?: string[];
+  // In place of the price line (a tracking link: "On the road · expected around 2 Jan").
+  status?: string;
+  // The line at the bottom left.
+  foot?: string;
 }) {
   const [bold, medium] = await Promise.all([
     readFile(join(process.cwd(), "assets/fonts/Manrope-700.ttf")),
@@ -55,7 +59,7 @@ export async function quoteCard(card: {
             {card.title}
           </div>
           <div style={{ display: "flex", gap: 28, fontSize: 32, fontWeight: 700 }}>
-            <span style={{ color: card.price ? ACCENT : SOFT }}>{card.price ?? "Price on request"}</span>
+            <span style={{ color: card.price || card.status ? ACCENT : SOFT }}>{card.status ?? card.price ?? "Price on request"}</span>
             {card.time ? <span style={{ color: INK }}>{card.time}</span> : null}
           </div>
         </div>
@@ -95,7 +99,7 @@ export async function quoteCard(card: {
         )}
 
         <div style={{ display: "flex", justifyContent: "space-between", fontSize: 20, fontWeight: 500, color: SOFT }}>
-          <span>Ask for a firm quote · EN / FR</span>
+          <span>{card.foot ?? "Ask for a firm quote · EN / FR"}</span>
           <span style={{ color: INK, fontWeight: 700 }}>safitms.com</span>
         </div>
       </div>

@@ -6,7 +6,7 @@ import { CAN_OVERRIDE_RECORDS, CAN_WRITE_NOTES } from "@/lib/auth/permissions";
 // them and when, newest first. GET lists them; POST { body } adds one.
 const MAX = 1000;
 
-type NoteRow = { id: string; body: string; created_by: string | null; created_at: string };
+type NoteRow = { id: string; body: string; created_by: string | null; created_at: string; shared: boolean };
 
 export async function GET(
   request: Request,
@@ -21,7 +21,7 @@ export async function GET(
     ctx.admin.from("trips").select("id").eq("id", id).eq("org_id", ctx.orgId).maybeSingle(),
     ctx.admin
       .from("trip_notes")
-      .select("id, body, created_by, created_at")
+      .select("id, body, created_by, created_at, shared")
       .eq("trip_id", id)
       .eq("org_id", ctx.orgId)
       .order("created_at", { ascending: false })
@@ -49,6 +49,8 @@ export async function GET(
       id: n.id,
       body: n.body,
       at: n.created_at,
+      // Shown on the trip's tracking link.
+      shared: n.shared,
       by: (n.created_by && emailById.get(n.created_by)) || null,
       canRemove: canRemoveAny || (canWrite && !!n.created_by && n.created_by === ctx.userId),
     })),
@@ -81,7 +83,7 @@ export async function POST(
   }
   const { data, error } = await ctx.admin
     .from("trip_notes")
-    .insert({ org_id: ctx.orgId, trip_id: id, body: text, created_by: ctx.userId })
+    .insert({ org_id: ctx.orgId, trip_id: id, body: text, created_by: ctx.userId, shared: body?.shared === true })
     .select("id, created_at")
     .single();
   if (error) {

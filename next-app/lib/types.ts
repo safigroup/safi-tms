@@ -130,6 +130,8 @@ export type Customer = {
   payment_days: number;
   // What prints on their invoices (Admin -> Customers).
   tpin?: string | null;
+  contact_name?: string | null;
+  contact_phone?: string | null;
   contact_email?: string | null;
   payment_terms?: string | null;
 };

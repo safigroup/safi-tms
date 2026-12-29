@@ -11207,3 +11207,169 @@ button.tn-latest .tn-body {
     padding-right: 96px
   }
 }
+
+/* Board: Share tracking (app/(app)/board/share.tsx) and shared notes */
+.rec-dialog.sh-dialog {
+  width: min(700px, calc(100vw - 32px))
+}
+
+.sh-body {
+  padding: 18px 24px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px
+}
+
+.sh-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0
+}
+
+.sh-sec p {
+  margin: 0
+}
+
+.sh-link {
+  display: flex;
+  gap: 8px;
+  min-width: 0
+}
+
+.sh-link input {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-family: var(--mono);
+  font-size: 13px
+}
+
+a.rec-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+  box-sizing: border-box
+}
+
+pre.sh-msg {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--ground);
+  font: 14px/1.5 var(--sans);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere
+}
+
+.sh-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px
+}
+
+ul.sh-opts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column
+}
+
+ul.sh-opts li {
+  padding: 9px 0;
+  border-top: 1px solid var(--rule-soft);
+  font-size: 14px;
+  display: flex;
+  gap: 10px;
+  align-items: flex-start
+}
+
+ul.sh-opts li:first-child {
+  border-top: none
+}
+
+ul.sh-opts label {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  cursor: pointer
+}
+
+ul.sh-opts input {
+  width: 18px;
+  height: 18px;
+  margin: 1px 0 0;
+  flex: none;
+  accent-color: var(--stamp)
+}
+
+.sh-always {
+  width: 18px;
+  flex: none;
+  text-align: center;
+  color: var(--settled);
+  font-weight: 700
+}
+
+.sh-never {
+  color: var(--ink-soft)
+}
+
+.sh-never .sh-always {
+  color: var(--ink-soft)
+}
+
+label.tn-share {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer
+}
+
+label.tn-share input {
+  accent-color: var(--stamp)
+}
+
+.pill.tn-pill {
+  margin-left: 4px
+}
+
+.tn-acts {
+  margin-left: auto;
+  display: inline-flex;
+  gap: 12px
+}
+
+.tn-acts .tn-x {
+  margin-left: 0
+}
+
+button.tn-link {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--stamp);
+  font: 600 12px var(--sans);
+  cursor: pointer
+}
+
+@media(max-width:640px) {
+  .rec-dialog.sh-dialog {
+    width: 100vw
+  }
+
+  .sh-body {
+    padding: 16px
+  }
+
+  .sh-link {
+    flex-wrap: wrap
+  }
+
+  .sh-link input {
+    flex-basis: 100%
+  }
+}

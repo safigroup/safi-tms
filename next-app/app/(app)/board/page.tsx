@@ -13,6 +13,7 @@ import { StageBoard, TripTable, statusLabel, type RowContext, type TripPicks } f
 import { addPod, usePodDocument, useWhen, WhenPicker, type When } from "./next-step";
 import { NewTripDialog } from "./new-trip";
 import { TripNotes, ago } from "./notes";
+import { ShareTracking } from "./share";
 import { commitments, onTrips, usualDriver } from "@/lib/trips/fleet";
 import { useBusyGroup } from "@/lib/useBusyGroup";
 import { PageLoading } from "@/lib/components/Loading";
@@ -384,6 +385,8 @@ function TripDetail({
   // "Add note" opens the Notes tab with the cursor in the box.
   const [noteFocus, setNoteFocus] = useState(false);
   const canNote = CAN_WRITE_NOTES.includes(data.role);
+  // The same people share the trip's tracking link with its customer.
+  const [sharing, setSharing] = useState(false);
   const openNotes = (focus: boolean) => { setTab("notes"); setNoteFocus(focus); };
   // The trailer going when the trip starts loading: the truck's current
   // one until someone types over it.
@@ -684,10 +687,12 @@ function TripDetail({
               <Link className="act" href={`/docket?trip=${trip.trip_id}`}>Costs &amp; documents</Link>
               {canBill ? <Link className="act" href={`/billing?trip=${trip.trip_id}`}>Billing</Link> : null}
               {canOverride ? <button className="act" type="button" onClick={() => setEditing(true)}>Edit trip</button> : null}
+              {canNote && trip.status !== "closed" ? <button className="act" type="button" onClick={() => setSharing(true)}>Share tracking</button> : null}
             </div>
           </div>
         </>
       )}
+      {sharing ? <ShareTracking trip={trip} data={data} canShare={canNote} onClose={() => setSharing(false)} /> : null}
       {note ? <div className="panel-body" style={{ paddingTop: 0 }}><div className="note bad">{note}</div></div> : null}
     </div>
   );

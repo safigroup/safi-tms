@@ -4,7 +4,8 @@ import type { MetadataRoute } from "next";
 // quote pages); everything else needs a sign-in anyway.
 export default function robots(): MetadataRoute.Robots {
   return {
-    rules: { userAgent: "*", allow: ["/", "/q/"], disallow: ["/api/"] },
+    // Tracking links (/t/) are private to whoever was sent one.
+    rules: { userAgent: "*", allow: ["/", "/q/"], disallow: ["/api/", "/t/"] },
     sitemap: "https://safitms.com/sitemap.xml",
   };
 }

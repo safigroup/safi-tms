@@ -9909,29 +9909,9 @@ button.primary.dk-add {
 
 /* Board: table and By stage views, the trip panel beside them
    (app/(app)/board/views.tsx, next-step.tsx) */
-/* The table has the width to itself until a trip is opened beside it. */
+/* The list keeps the whole width; a trip opens over it (below). */
 .grid.board-grid {
   grid-template-columns: minmax(0, 1fr)
-}
-
-.grid.board-grid.table:not(.has-detail) .board-detail {
-  display: none
-}
-
-.grid.board-grid.table.has-detail {
-  grid-template-columns: minmax(0, 1fr) 420px
-}
-
-@media(min-width:1600px) {
-  .grid.board-grid.table.has-detail {
-    grid-template-columns: minmax(0, 1fr) 480px
-  }
-}
-
-@media(max-width:1000px) {
-  .grid.board-grid {
-    grid-template-columns: minmax(0, 1fr)
-  }
 }
 
 .board-main {
@@ -10339,8 +10319,9 @@ li.sb-none {
   padding: 4px 2px
 }
 
-/* By stage: the trip opens as a drawer over the columns */
-.board-grid.stage .board-detail:not(.open) {
+/* The trip opens as a drawer over the table or the stage columns, and
+   full screen on a phone. */
+.board-grid .board-detail:not(.open) {
   display: none
 }
 
@@ -10349,7 +10330,7 @@ li.sb-none {
 }
 
 @media(min-width:1001px) {
-  .board-grid.stage .board-detail.open {
+  .board-grid .board-detail.open {
     position: fixed;
     top: 0;
     right: 0;
@@ -10363,14 +10344,14 @@ li.sb-none {
     box-shadow: var(--shadow-pop)
   }
 
-  .board-grid.stage .board-detail.open .panel-head {
+  .board-grid .board-detail.open .panel-head {
     position: sticky;
     top: 0;
     z-index: 2;
     background: var(--card)
   }
 
-  .board-grid.stage .panel-head .board-close {
+  .board-grid .panel-head .board-close {
     display: inline-flex;
     font-size: 18px;
     line-height: 1
@@ -11372,4 +11353,16 @@ button.tn-link {
   .sh-link input {
     flex-basis: 100%
   }
+}
+
+.sh-lang {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px
+}
+
+.sh-lang-k {
+  font-size: 13px;
+  font-weight: 600
 }

@@ -5,8 +5,9 @@ import { CAN_SHARE_TRACKING } from "@/lib/auth/permissions";
 
 // A trip's tracking link for its customer (app/t/<token>, Board -> Share
 // tracking). GET: the live link, if there is one. POST: makes one (or
-// returns the live one). PATCH { showDriver?, showPlates?, showPod? }:
-// what it shows. DELETE: stops it -- the page then says it has ended, and
+// returns the live one); POST { lang } opens it in that language. PATCH
+// { showDriver?, showPlates?, showPod?, lang? }: what it shows, and the
+// language it opens in ("en" or "fr"). DELETE: stops it -- the page then says it has ended, and
 // sharing again makes a new link.
 type Link = {
   id: string;
@@ -14,11 +15,13 @@ type Link = {
   show_driver: boolean;
   show_plates: boolean;
   show_pod: boolean;
+  lang: "en" | "fr" | null;
   created_at: string;
   views: number;
   last_viewed_at: string | null;
 };
-const COLUMNS = "id, token, show_driver, show_plates, show_pod, created_at, views, last_viewed_at";
+const COLUMNS = "id, token, show_driver, show_plates, show_pod, lang, created_at, views, last_viewed_at";
+const LANGS = new Set(["en", "fr"]);
 
 const out = (l: Link | null) =>
   l
@@ -27,6 +30,7 @@ const out = (l: Link | null) =>
         showDriver: l.show_driver,
         showPlates: l.show_plates,
         showPod: l.show_pod,
+        lang: l.lang,
         createdAt: l.created_at,
         views: l.views,
         lastViewedAt: l.last_viewed_at,
@@ -57,11 +61,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const c = await context(params, true);
   if ("error" in c) return c.error;
   const deliveredAt = c.trip.actual_delivery_at;
+  const body = await request.json().catch(() => null);
+  const lang = typeof body?.lang === "string" && LANGS.has(body.lang) ? body.lang : null;
   const had = await c.live();
   if (had) return NextResponse.json({ link: out(had), deliveredAt });
   const { data, error } = await c.ctx.admin
     .from("trip_links")
-    .insert({ org_id: c.ctx.orgId, trip_id: c.id, token: randomBytes(12).toString("base64url"), created_by: c.ctx.userId })
+    .insert({ org_id: c.ctx.orgId, trip_id: c.id, token: randomBytes(12).toString("base64url"), created_by: c.ctx.userId, lang })
     .select(COLUMNS)
     .single();
   if (error) {
@@ -77,7 +83,13 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   const c = await context(params, true);
   if ("error" in c) return c.error;
   const body = await request.json().catch(() => null);
-  const patch: Record<string, boolean> = {};
+  const patch: Record<string, boolean | string | null> = {};
+  if (body && "lang" in body) {
+    if (body.lang !== null && !(typeof body.lang === "string" && LANGS.has(body.lang))) {
+      return NextResponse.json({ error: "The language must be en or fr." }, { status: 400 });
+    }
+    patch.lang = body.lang;
+  }
   for (const [k, col] of [["showDriver", "show_driver"], ["showPlates", "show_plates"], ["showPod", "show_pod"]] as const) {
     if (body && k in body) {
       if (typeof body[k] !== "boolean") return NextResponse.json({ error: `${k} must be true or false.` }, { status: 400 });

@@ -150,6 +150,17 @@ export default function BoardPage() {
     }
   }
 
+  // Esc closes the trip -- not while a pop-up over it (Share tracking, Edit
+  // times...) has the key.
+  useEffect(() => {
+    if (!selected) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector("dialog[open]")) setSelected(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selected]);
+
   if (!data) return <PageLoading kicker="Board" figs={4} />;
 
   const all = data.board;
@@ -244,7 +255,7 @@ export default function BoardPage() {
         tab={view}
         onTab={(k) => setView(k as View)}
       />
-      <div className={"grid board-grid " + view + (detailOpen ? " has-detail" : "")}>
+      <div className={"grid board-grid " + view}>
         <div className="panel board-main">
           <div className="board-tools">
             <input
@@ -321,14 +332,14 @@ export default function BoardPage() {
             />
           )}
         </div>
-        {/* Beside the table on a wide screen; over the stage columns, and
-            full screen on a phone (see .board-detail in globals.css). */}
-        {view === "stage" && detailOpen ? <div className="board-scrim" aria-hidden="true" onClick={closeDetail} /> : null}
+        {/* Over the table or the stage columns, and full screen on a phone
+            (see .board-detail in globals.css). */}
+        {detailOpen ? <div className="board-scrim" aria-hidden="true" onClick={closeDetail} /> : null}
         <div className={"panel board-detail" + (detailOpen ? " open" : "")}>
           <div className="panel-head">
             <h2>Trip</h2>
             <button type="button" className="act board-back" onClick={closeDetail}>← Trips</button>
-            {view === "stage" && detailOpen ? (
+            {detailOpen ? (
               <button type="button" className="act board-close" onClick={closeDetail} aria-label="Close">×</button>
             ) : null}
           </div>

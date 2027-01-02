@@ -53,12 +53,19 @@ function headline(p: TrackingPage, t: TrackCopy, f: ReturnType<typeof formats>) 
   return t.delivered(p.destination, p.deliveredAt ? f.when(p.deliveredAt) : "");
 }
 
+// ?lang= in the address wins (the visitor switched), then the language the
+// link was shared in, then the visitor's own choice or browser.
+async function langFor(param: string | string[] | undefined, page: { lang: TrackLang | null } | null): Promise<TrackLang> {
+  if (param === "en" || param === "fr") return param;
+  return page?.lang ?? quoteLang(undefined);
+}
+
 const placeOf = (timeZone: string) => timeZone.split("/").pop()!.replace(/_/g, " ");
 
 export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
   const { token } = await params;
   const page = await loadTracking(token);
-  const lang = await quoteLang((await searchParams).lang);
+  const lang = await langFor((await searchParams).lang, page);
   const t = TRACK_COPY[lang];
   const robots = { index: false, follow: false };
   if (!page || page.ended) return { title: t.endedTitle, robots };
@@ -72,7 +79,7 @@ export default async function TrackingPageView({ params, searchParams }: Props) 
   const { token } = await params;
   const page = await loadTracking(token);
   if (!page) notFound();
-  const lang = await quoteLang((await searchParams).lang);
+  const lang = await langFor((await searchParams).lang, page);
   const t = TRACK_COPY[lang];
   const path = `/t/${token}`;
 

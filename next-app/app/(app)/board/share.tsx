@@ -14,7 +14,8 @@ import type { BoardTrip, BootstrapPayload } from "@/lib/types";
 // status and route. It works until 30 days after delivery; Stop sharing
 // ends it at once.
 
-type Link = { token: string; showDriver: boolean; showPlates: boolean; showPod: boolean; createdAt: string; views: number; lastViewedAt: string | null };
+type Lang = "en" | "fr";
+type Link = { token: string; showDriver: boolean; showPlates: boolean; showPod: boolean; lang: Lang | null; createdAt: string; views: number; lastViewedAt: string | null };
 
 // Customers in these countries get the message, and the page, in French.
 const FRENCH = new Set(["CD", "CG", "RW", "BI", "CM", "CI", "SN", "GA", "TD", "CF", "BJ", "TG", "ML", "BF", "NE", "GN", "MG", "DJ", "KM", "FR", "BE", "CH", "LU", "HT"]);
@@ -30,23 +31,32 @@ export function ShareTracking({ trip, data, canShare, onClose }: { trip: BoardTr
   const [confirmStop, setConfirmStop] = useState(false);
   const [stopped, setStopped] = useState(false);
 
+  // The language it opens in, until one is chosen: French for a customer in
+  // a French-speaking country, else English.
+  const customer = data.customers.find((c) => c.id === trip.customer_id);
+  const byCountry: Lang = FRENCH.has((customer?.country ?? "").toUpperCase()) ? "fr" : "en";
+
   // Opening it shares the trip: the link is made then, if there isn't one.
   useEffect(() => {
     let current = true;
     (async () => {
-      const res = await fetch(`/api/trips/${trip.trip_id}/tracking`, { method: canShare ? "POST" : "GET" });
+      const res = await fetch(`/api/trips/${trip.trip_id}/tracking`, canShare
+        ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lang: byCountry }) }
+        : { method: "GET" });
       const body = await res.json().catch(() => ({}));
       if (!current) return;
       if (!res.ok) return setState("error");
       setState({ link: body.link ?? null, deliveredAt: body.deliveredAt ?? trip.actual_delivery_at });
     })().catch(() => { if (current) setState("error"); });
     return () => { current = false; };
-  }, [trip.trip_id, trip.actual_delivery_at, canShare]);
+  }, [trip.trip_id, trip.actual_delivery_at, canShare, byCountry]);
 
-  const customer = data.customers.find((c) => c.id === trip.customer_id);
-  const french = FRENCH.has((customer?.country ?? "").toUpperCase());
   const link = typeof state === "object" ? state.link : null;
-  const url = link ? `${typeof window !== "undefined" ? window.location.origin : "https://safitms.com"}/t/${link.token}${french ? "?lang=fr" : ""}` : "";
+  const lang: Lang = link?.lang ?? byCountry;
+  const french = lang === "fr";
+  // A link with its language saved opens in it; one made before it could
+  // be chosen carries it in the address.
+  const url = link ? `${typeof window !== "undefined" ? window.location.origin : "https://safitms.com"}/t/${link.token}${link.lang ? "" : `?lang=${lang}`}` : "";
   const what = trip.customer_ref ? (french ? `votre expédition ${trip.customer_ref}` : `your shipment ${trip.customer_ref}`) : (french ? `le voyage ${trip.trip_no}` : `trip ${trip.trip_no}`);
   const first = (customer?.contact_name ?? "").trim().split(/\s+/)[0];
   const message = french
@@ -68,7 +78,7 @@ export function ShareTracking({ trip, data, canShare, onClose }: { trip: BoardTr
     }
   }
 
-  async function setOption(key: "showDriver" | "showPlates" | "showPod", value: boolean) {
+  async function setOption(key: "showDriver" | "showPlates" | "showPod" | "lang", value: boolean | Lang) {
     if (!link) return;
     setBusy(true);
     const res = await fetch(`/api/trips/${trip.trip_id}/tracking`, {
@@ -166,7 +176,26 @@ export function ShareTracking({ trip, data, canShare, onClose }: { trip: BoardTr
               <div className="d-hint">
                 {link.views ? `Opened ${link.views} time${link.views === 1 ? "" : "s"}, last on ${when(link.lastViewedAt!)}.` : "Not opened yet."}
                 {" "}{until ? `Works until ${until}, 30 days after delivery.` : "Works until 30 days after delivery."}
-                {french ? " In French, for a customer in a French-speaking country." : ""}
+              </div>
+              <div className="sh-lang">
+                <span className="sh-lang-k" id="shLangK">Language</span>
+                <div className="when-seg" role="group" aria-labelledby="shLangK">
+                  {(["en", "fr"] as const).map((l) => (
+                    <button
+                      key={l}
+                      type="button"
+                      aria-pressed={lang === l}
+                      className={lang === l ? "on" : undefined}
+                      disabled={!canShare || busy}
+                      onClick={() => { if (lang !== l || !link.lang) void setOption("lang", l); }}
+                    >
+                      {l === "en" ? "English" : "Français"}
+                    </button>
+                  ))}
+                </div>
+                <span className="d-hint">
+                  {link.lang ? "The page and the message are in this language. The customer can still switch on the page." : `Suggested from ${trip.customer}'s country.`}
+                </span>
               </div>
             </section>
 

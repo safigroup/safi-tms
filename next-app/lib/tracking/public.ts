@@ -43,6 +43,8 @@ export type TrackingCrossing = {
 export type TrackingPage = {
   ended: false;
   token: string;
+  // The language it was shared in (null: not chosen).
+  lang: "en" | "fr" | null;
   company: TrackingCompany;
   stage: TrackingStage;
   tripNo: string;
@@ -73,19 +75,19 @@ export type TrackingPage = {
   worksUntil: string | null;
 };
 
-export type TrackingEnded = { ended: true; company: TrackingCompany | null };
+export type TrackingEnded = { ended: true; company: TrackingCompany | null; lang: "en" | "fr" | null };
 
 const town = (s: string | null) => (s ?? "").split(",")[0].trim();
 const DAY_MS = 86_400_000;
 
-type Link = { id: string; org_id: string; trip_id: string; show_driver: boolean; show_plates: boolean; show_pod: boolean; stopped_at: string | null };
+type Link = { id: string; org_id: string; trip_id: string; show_driver: boolean; show_plates: boolean; show_pod: boolean; lang: "en" | "fr" | null; stopped_at: string | null };
 
 export async function findLink(token: string): Promise<Link | null> {
   if (!TOKEN.test(token)) return null;
   const admin = createAdminClientInternal();
   const { data } = await admin
     .from("trip_links")
-    .select("id, org_id, trip_id, show_driver, show_plates, show_pod, stopped_at")
+    .select("id, org_id, trip_id, show_driver, show_plates, show_pod, lang, stopped_at")
     .eq("token", token)
     .maybeSingle();
   return (data as Link | null) ?? null;
@@ -163,7 +165,7 @@ export async function loadTracking(token: string): Promise<TrackingPage | Tracki
   const link = await findLink(token);
   if (!link) return null;
   const owner = await company(link.org_id);
-  if (link.stopped_at || !owner) return { ended: true, company: owner };
+  if (link.stopped_at || !owner) return { ended: true, company: owner, lang: link.lang };
 
   const admin = createAdminClientInternal();
   const [{ data: trip }, { data: events }, { data: notes }, { data: pod }] = await Promise.all([
@@ -195,7 +197,7 @@ export async function loadTracking(token: string): Promise<TrackingPage | Tracki
       .eq("doc_type", "pod")
       .maybeSingle(),
   ]);
-  if (!trip || !stillOpen(trip.actual_delivery_at)) return { ended: true, company: owner };
+  if (!trip || !stillOpen(trip.actual_delivery_at)) return { ended: true, company: owner, lang: link.lang };
 
   const borders: string[] = (trip.borders ?? []).filter(Boolean);
   const all = events ?? [];
@@ -227,6 +229,7 @@ export async function loadTracking(token: string): Promise<TrackingPage | Tracki
   return {
     ended: false,
     token,
+    lang: link.lang,
     company: owner,
     stage,
     tripNo: trip.trip_no,
